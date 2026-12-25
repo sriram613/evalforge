@@ -22,6 +22,8 @@ Real output from the example suite on an Apple M6. The failure is genuine: the a
 
 > **Status: experimental.** Built in public, step by step (see [Roadmap](#roadmap)). Works end to end for agents defined as a model plus a system prompt. Not yet published to crates.io.
 
+**Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
+
 ## Why this, and when to use something else
 
 Changing a prompt or swapping a model can quietly make an agent worse, and ordinary tests can't see it: answers differ every run, and the failures that matter (an invented policy, no next step offered) aren't string mismatches.
