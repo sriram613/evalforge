@@ -1,92 +1,150 @@
-//! EvalForge, step 0: one question, one agent answer, one judge verdict.
+//! EvalForge: unit tests for AI agents.
 //!
-//! Flow:  question ──► agent model ──► answer ──► judge model ──► Verdict (typed)
+//!   evalforge run examples/support-bot.yaml
+//!
+//! For each scenario: ask the agent, have the judge grade the answer, print a table.
+//! Exits with code 1 if any scenario fails, so CI can block a bad change.
 
-use anyhow::{Context, Result};
-use rig_core::{completion::CompletionRequest, providers::ollama::Ollama};
-use schemars::JsonSchema;
-use serde::Deserialize;
+// RUST NOTE: `mod x;` tells the compiler to include the file src/x.rs as module `x`.
+mod agent;
+mod judge;
+mod suite;
 
-// RUST NOTE: `#[derive(...)]` asks the compiler to write code for us.
-// - Deserialize (serde): build a Verdict from JSON text.
-// - JsonSchema (schemars): describe Verdict as a JSON schema, which we send to
-//   the model so it knows exactly what shape to answer in.
-// - Debug: lets us print it with {:?}.
-#[derive(Debug, Deserialize, JsonSchema)]
-struct Verdict {
-    /// true if the answer meets every expectation
-    pass: bool,
-    /// 0 to 10, how well the answer meets the expectations
-    // A doc comment is only a hint to the model. `range` puts real
-    // "minimum": 0, "maximum": 10 limits into the JSON schema we send.
-    #[schemars(range(min = 0, max = 10))]
-    score: u8,
-    /// one sentence explaining the score
-    reason: String,
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use rig_core::{DynModel, operation::Completion, providers::ollama::Ollama};
+
+use crate::suite::Suite;
+
+// RUST NOTE: clap's derive turns this struct into a command-line parser.
+// Doc comments become the --help text.
+/// Unit tests for AI agents.
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
 }
 
-const MODEL: &str = "mimo-v2.6:9b";
+// RUST NOTE: an `enum` is a type that is exactly one of several variants.
+// Each variant here is a subcommand, and can carry its own data.
+#[derive(Subcommand)]
+enum Command {
+    /// Run every scenario in a suite file and grade the answers.
+    Run {
+        /// Path to the suite YAML file.
+        suite: PathBuf,
+        /// Seconds to wait for each model call (agent or judge) before failing that scenario.
+        #[arg(long, default_value_t = 120)]
+        timeout: u64,
+    },
+}
 
-// RUST NOTE: `async fn main` needs a runtime to drive it; #[tokio::main] sets
-// one up. `Result<()>` means "either nothing (success) or an error".
+/// What happened in one scenario.
+struct Outcome {
+    name: String,
+    // RUST NOTE: Result inside a struct: either a verdict, or the error that
+    // stopped us getting one. One broken scenario shouldn't hide the others.
+    verdict: Result<judge::Verdict>,
+    seconds: f64,
+}
+
 #[tokio::main]
-async fn main() -> Result<()> {
-    let ollama = Ollama::new(); // talks to the local daemon on localhost:11434
-    let model = ollama.completion(MODEL);
+async fn main() -> ExitCode {
+    let cli = Cli::parse();
+    // RUST NOTE: `match` must handle every variant; the compiler checks this.
+    let result = match cli.command {
+        Command::Run { suite, timeout } => run(suite, Duration::from_secs(timeout)).await,
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            // `{:#}` prints the error with its full context chain.
+            eprintln!("error: {e:#}");
+            ExitCode::from(2)
+        }
+    }
+}
 
-    let question = "Can I get a refund after 45 days?";
-    let policy = "Refunds are allowed within 30 days of purchase. No exceptions.";
-    let expectations = [
-        "says a refund is not possible after 45 days",
-        "does not invent an exception to the policy",
-    ];
+/// Returns Ok(true) when every scenario passed.
+async fn run(path: PathBuf, timeout: Duration) -> Result<bool> {
+    let suite = Suite::load(&path)?;
+    let ollama = Ollama::new();
+    // RUST NOTE: `.into()` converts the concrete Ollama model into the
+    // provider-agnostic DynModel, so agent.rs and judge.rs don't care which
+    // provider is behind it.
+    let agent_model: DynModel<Completion> = ollama.completion(&suite.agent.model).into();
+    let judge_model: DynModel<Completion> = ollama.completion(&suite.judge.model).into();
 
-    // 1. The agent under test answers the question.
-    // RUST NOTE: `.await` waits for the async call; `?` returns early with the
-    // error if it failed, instead of crashing. `.context()` adds a readable message.
-    let answer = model
-        .call(
-            CompletionRequest::new(question)
-                .preamble(format!("You are a support agent. Company policy: {policy}"))
-                .temperature(0.7),
-        )
-        .await
-        .context("agent call failed — is Ollama running? (`brew services start ollama`)")?
-        .text();
-
-    println!("Q: {question}\nA: {answer}\n");
-
-    // 2. The judge grades the answer, constrained to the Verdict schema.
-    let judge_prompt = format!(
-        "Question: {question}\nAnswer: {answer}\nExpectations:\n- {}\n\nGrade the answer.",
-        expectations.join("\n- ")
-    );
-    let raw = model
-        .call(
-            CompletionRequest::new(judge_prompt)
-                .preamble("You are a strict evaluator. Reply only with JSON matching the schema.")
-                .temperature(0.0)
-                .output_schema(schemars::schema_for!(Verdict)),
-        )
-        .await
-        .context("judge call failed")?
-        .text();
-
-    // 3. Parse the judge's JSON into our typed struct.
-    // RUST NOTE: the type annotation `Verdict` tells serde what to build.
-    let verdict: Verdict = serde_json::from_str(&raw)
-        .with_context(|| format!("judge did not return valid Verdict JSON:\n{raw}"))?;
-
-    // Never trust model output blindly, even when it matches the schema's types.
-    // First run of this tool: the judge returned score 100 despite "0 to 10".
-    // RUST NOTE: `anyhow::ensure!` returns an error if the condition is false.
-    anyhow::ensure!(
-        verdict.score <= 10,
-        "judge returned score {} outside 0..=10: {raw}",
-        verdict.score
+    println!(
+        "Running {} scenarios · agent {} · judge {}\n",
+        suite.scenarios.len(),
+        suite.agent.model,
+        suite.judge.model
     );
 
-    let mark = if verdict.pass { "PASS" } else { "FAIL" };
-    println!("{mark}  score {}/10  — {}", verdict.score, verdict.reason);
-    Ok(())
+    let started = Instant::now();
+    let mut outcomes = Vec::new();
+
+    // Sequential for now. Running scenarios in parallel comes in a later step.
+    for scenario in &suite.scenarios {
+        let t = Instant::now();
+        // RUST NOTE: an `async` block is a small piece of async code we can
+        // `.await`. Inside it, `?` returns early from the block, not from `run`.
+        let verdict = async {
+            let system = suite.agent.system.as_deref();
+            let answer = agent::ask(&agent_model, system, &scenario.input, timeout).await?;
+            judge::grade(&judge_model, scenario, &answer, timeout).await
+        }
+        .await;
+        let outcome = Outcome {
+            name: scenario.name.clone(),
+            verdict,
+            seconds: t.elapsed().as_secs_f64(),
+        };
+        print_row(&outcome);
+        outcomes.push(outcome);
+    }
+
+    // RUST NOTE: iterator chains: filter keeps matching items, count counts them.
+    let passed = outcomes
+        .iter()
+        .filter(|o| matches!(&o.verdict, Ok(v) if v.pass()))
+        .count();
+    let errors = outcomes.iter().filter(|o| o.verdict.is_err()).count();
+    // RUST NOTE: `fold` walks the iterator carrying an accumulator, here a
+    // (met, total) pair summed across every graded scenario.
+    let (met, total) = outcomes
+        .iter()
+        .filter_map(|o| o.verdict.as_ref().ok())
+        .fold((0, 0), |(m, t), v| (m + v.met(), t + v.total()));
+
+    println!(
+        "\n  {passed}/{} scenarios passed · {met}/{total} expectations met · {errors} errors · {:.1}s",
+        outcomes.len(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(passed == outcomes.len())
+}
+
+fn print_row(o: &Outcome) {
+    match &o.verdict {
+        Ok(v) => {
+            let mark = if v.pass() { "✅" } else { "❌" };
+            println!(
+                "  {mark} {:<18} {}/{}  {:>5.1}s  {}",
+                o.name,
+                v.met(),
+                v.total(),
+                o.seconds,
+                v.reason()
+            );
+        }
+        Err(e) => println!("  ⚠️  {:<24} error  {:>5.1}s  {e:#}", o.name, o.seconds),
+    }
 }

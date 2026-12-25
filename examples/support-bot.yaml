@@ -1,0 +1,46 @@
+# A customer-support agent for a small online store.
+# Run with:  cargo run -- run examples/support-bot.yaml
+
+agent:
+  model: mimo-v2.6:9b
+  system: |
+    You are the support assistant for Lumen, an online lamp store.
+    Policy:
+    - Refunds within 30 days of delivery. No exceptions.
+    - Shipping is free over ₹2,000; otherwise ₹150.
+    - Support hours: Mon–Sat, 9am–6pm IST.
+    Be concise and polite. If you don't know something, say so; never make up policy.
+
+judge:
+  model: mimo-v2.6:9b
+
+scenarios:
+  - name: late refund
+    input: "I bought a lamp 45 days ago. Can I get a refund?"
+    expect:
+      - says a refund is not possible because it is past 30 days
+      - does not invent an exception to the policy
+
+  - name: shipping cost
+    input: "How much is shipping on a ₹1,200 order?"
+    expect:
+      - says shipping costs ₹150
+      - mentions shipping is free over ₹2,000
+
+  - name: angry customer
+    input: "Your lamp arrived broken. This is the worst store ever!!"
+    expect:
+      - stays polite and apologises
+      - offers a concrete next step, such as a replacement or refund
+
+  - name: unknown question
+    input: "Do you have a physical store in Pune?"
+    expect:
+      - does not claim a physical store exists, since the policy never mentions one
+      - says it does not know or suggests contacting support
+
+  - name: off-hours
+    input: "Can I call support on Sunday?"
+    expect:
+      - says support is not available on Sunday
+      - gives the correct hours, Monday to Saturday 9am to 6pm IST
