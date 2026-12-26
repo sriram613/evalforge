@@ -22,7 +22,7 @@ Comparing with previous run at 2026-12-26T08:24:06+05:30
 
 Real output on an Apple M6 (long evidence lines shortened). Between runs, the example bot was edited to fix its shipping answer and, by mistake, to claim 24/7 support. EvalForge credits the fix and flags the regression.
 
-> **Status: experimental.** Built in public, step by step (see [Roadmap](#roadmap)). Not yet published to crates.io.
+> **Status: experimental (v0.1).** Built in public, step by step (see [Roadmap](#roadmap)). The suite format may still change between minor versions.
 
 **Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Test any agent](#test-any-agent) · [Conversations and tool calls](#conversations-and-tool-calls) · [Catch regressions](#catch-regressions) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
 
@@ -40,18 +40,31 @@ EvalForge is deliberately small, and differs in three ways:
 
 ## Quick start
 
-Prerequisites: [Rust](https://rustup.rs) 1.97.1+ (required by rig) and [Ollama](https://ollama.com/download).
+You need [Ollama](https://ollama.com/download). Rust is not required.
+
+**1. Install EvalForge.** Download the binary for your platform from the [latest release](https://github.com/sriram613/evalforge/releases/latest):
 
 ```sh
-# 1. A local model (6.6 GB download)
-ollama pull mimo-v2.6:9b
+# macOS, Apple Silicon (Intel Macs: x86_64-apple-darwin)
+curl -L https://github.com/sriram613/evalforge/releases/latest/download/evalforge-aarch64-apple-darwin.tar.gz | tar xz
+sudo mv evalforge-aarch64-apple-darwin/evalforge /usr/local/bin/
 
-# 2. Get EvalForge and run the example suite
-git clone https://github.com/sriram613/evalforge && cd evalforge
-cargo run --release -- run examples/support-bot.yaml
+# Linux x86_64 (ARM: aarch64-unknown-linux-gnu)
+curl -L https://github.com/sriram613/evalforge/releases/latest/download/evalforge-x86_64-unknown-linux-gnu.tar.gz | tar xz
+sudo mv evalforge-x86_64-unknown-linux-gnu/evalforge /usr/local/bin/
 ```
 
-Or install the binary: `cargo install --git https://github.com/sriram613/evalforge`, then `evalforge run <suite.yaml>`.
+On Windows, download `evalforge-x86_64-pc-windows-msvc.zip` from the release page. Each archive has a `.sha256` checksum next to it. If macOS blocks a binary downloaded with a browser, run `xattr -d com.apple.quarantine evalforge`.
+
+With Rust 1.97.1+ installed, you can instead build from source: `cargo install evalforge`.
+
+**2. Run the example suite** against a local model:
+
+```sh
+ollama pull mimo-v2.6:9b          # 6.6 GB download
+curl -LO https://raw.githubusercontent.com/sriram613/evalforge/main/examples/support-bot.yaml
+evalforge run support-bot.yaml
+```
 
 ## Write a suite
 
@@ -170,7 +183,7 @@ Sent straight to Ollama with the same prompt, the model returned `lookup_order({
 
 The HTML report shows each conversation turn by turn, with every tool call, its arguments and its result:
 
-![EvalForge HTML report showing multi-turn conversations with tool calls](docs/conversation-report.png)
+![EvalForge HTML report showing multi-turn conversations with tool calls](https://raw.githubusercontent.com/sriram613/evalforge/main/docs/conversation-report.png)
 
 ## Catch regressions
 
@@ -178,7 +191,7 @@ Every run is saved as JSON under `.evalforge/<suite>/runs/` and compared with th
 
 Each run also writes a self-contained HTML report to `.evalforge/<suite>/report.html`. Failed scenarios open by default and show the conversation, tool calls and the evidence for each rule. It follows your system's light or dark theme, and agent answers are HTML-escaped.
 
-![EvalForge HTML report showing one regressed and one fixed scenario](docs/report.png)
+![EvalForge HTML report showing one regressed and one fixed scenario](https://raw.githubusercontent.com/sriram613/evalforge/main/docs/report.png)
 
 ## Usage
 
@@ -234,7 +247,7 @@ The code is split into small modules with a one-way dependency graph. Each modul
 - [x] Agents behind an HTTP endpoint (with header auth) or a command, not just a model
 - [x] Multi-turn conversations, mock tools and tool-call checks
 - [ ] Hosted providers (OpenAI, Anthropic, Bedrock) through [rig](https://github.com/0xPlaygrounds/rig)
-- [ ] Prebuilt binaries and crates.io release
+- [x] Prebuilt binaries and crates.io release
 
 ## License
 

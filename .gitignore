@@ -1,3 +1,5 @@
 /target
 /.evalforge
 __pycache__/
+.env
+.env.*
