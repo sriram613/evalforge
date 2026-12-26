@@ -86,6 +86,7 @@ mod tests {
             status,
             checks: vec![],
             error: None,
+            second_judge_error: None,
             seconds: 0.0,
         };
         let mut prev = RunRecord::new("s".into(), "a".into(), "j".into());

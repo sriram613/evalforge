@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use futures::stream::{self, StreamExt};
+use rig_core::{DynModel, operation::Completion};
 
 use self::scenario::Runner;
 use crate::agent::Agent;
 use crate::cli::RunArgs;
 use crate::grading::Judge;
 use crate::history::{Baseline, Change, History, RunRecord};
-use crate::suite::{AgentKind, Suite, Target};
+use crate::suite::{AgentKind, ModelSpec, Suite, Target};
 use crate::{provider, report};
 
 /// Returns Ok(true) when every scenario passed.
@@ -30,24 +31,21 @@ pub async fn run(args: RunArgs) -> Result<bool> {
     // RUST NOTE: a closure can be passed where a function is expected; this
     // one captures `env`. The provider module is the only place that knows
     // individual providers.
-    let make_model = |spec: &_| provider::build(spec, &env);
+    let second_kind = suite
+        .second_judge
+        .as_ref()
+        .map(|j| j.judge_kind())
+        .transpose()?;
+    let second_label = second_kind.as_ref().map(AgentKind::label);
+    let make_model = |spec: &ModelSpec| provider::build(spec, &env);
     let runner = Runner {
         agent: Agent::new(kind, make_model, provider::failure_hint)
             .context("setting up the agent")?,
-        judge: match judge_kind {
-            AgentKind::Model { model, .. } => Judge::Model {
-                failure: format!(
-                    "call to {} failed{}",
-                    model.label(),
-                    provider::failure_hint(&model)
-                ),
-                model: make_model(&model).context("setting up the judge")?,
-            },
-            other => Judge::Agent(
-                Agent::new(other, make_model, provider::failure_hint)
-                    .context("setting up the judge")?,
-            ),
-        },
+        judge: build_judge(judge_kind, make_model).context("setting up the judge")?,
+        second_judge: second_kind
+            .map(|k| build_judge(k, make_model))
+            .transpose()
+            .context("setting up the second judge")?,
         timeout: Duration::from_secs(args.timeout),
     };
 
@@ -66,13 +64,18 @@ pub async fn run(args: RunArgs) -> Result<bool> {
         .unwrap_or_default();
     let mut record = RunRecord::new(suite_name, agent_label.clone(), judge_label.clone());
     record.target = history_target.map(|t| t.to_string());
+    record.second_judge = second_label.clone();
 
     let target_note = match history_target {
         Some(t) => format!(" · target {t} ({why})"),
         None => String::new(),
     };
+    let second_note = match &second_label {
+        Some(l) => format!(" · second judge {l}"),
+        None => String::new(),
+    };
     println!(
-        "Running {} scenarios{target_note} · agent {agent_label} · judge {judge_label} · {} at a time",
+        "Running {} scenarios{target_note} · agent {agent_label} · judge {judge_label}{second_note} · {} at a time",
         suite.scenarios.len(),
         args.jobs
     );
@@ -125,4 +128,23 @@ pub async fn run(args: RunArgs) -> Result<bool> {
     }
 
     Ok(record.passed() == record.scenarios.len())
+}
+
+/// A model judge gets structured output; `http` and `command` judges are
+/// reached like agents.
+fn build_judge(
+    kind: AgentKind,
+    make_model: impl Fn(&ModelSpec) -> Result<DynModel<Completion>>,
+) -> Result<Judge> {
+    Ok(match kind {
+        AgentKind::Model { model, .. } => Judge::Model {
+            failure: format!(
+                "call to {} failed{}",
+                model.label(),
+                provider::failure_hint(&model)
+            ),
+            model: make_model(&model)?,
+        },
+        other => Judge::Agent(Agent::new(other, make_model, provider::failure_hint)?),
+    })
 }

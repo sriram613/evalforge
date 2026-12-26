@@ -30,6 +30,12 @@ pub struct Suite {
     /// program. Model judges get structured output; the others must reply
     /// with the JSON described in their prompt.
     pub judge: AgentConfig,
+    /// An optional second judge, any kind, that grades every plain-English
+    /// rule again. It never changes pass/fail; rules where the two judges
+    /// disagree are flagged as too vague, or the answer too borderline, to
+    /// trust one verdict.
+    #[serde(default)]
+    pub second_judge: Option<AgentConfig>,
     // RUST NOTE: `Vec<T>` is a growable list, like a Python list but of one type.
     pub scenarios: Vec<Scenario>,
     /// True when the file has `local`/`ci` blocks, so the two targets may use
@@ -58,18 +64,52 @@ impl Suite {
     /// developer's machine instead of first showing up in CI.
     pub fn parse(text: &str, target: Target) -> Result<Suite> {
         let mut suite: Suite = serde_saphyr::from_str(text)?;
-        suite.targeted = suite.agent.has_split() || suite.judge.has_split();
+        suite.targeted = suite.agent.has_split()
+            || suite.judge.has_split()
+            || suite
+                .second_judge
+                .as_ref()
+                .is_some_and(AgentConfig::has_split);
         if suite.targeted {
             let other = target.other();
-            let agent = suite.agent.for_target(other, "agent");
-            let judge = suite.judge.for_target(other, "judge");
-            validate(&agent?, &judge?, &suite.scenarios)
+            suite
+                .resolved(other)
+                .and_then(|s| s.validate())
                 .with_context(|| format!("in the `{other}` settings"))?;
         }
-        suite.agent = suite.agent.for_target(target, "agent")?;
-        suite.judge = suite.judge.for_target(target, "judge")?;
-        validate(&suite.agent, &suite.judge, &suite.scenarios)?;
-        Ok(suite)
+        let resolved = suite.resolved(target)?;
+        resolved.validate()?;
+        Ok(resolved)
+    }
+
+    /// A copy with the `target` blocks merged in everywhere.
+    fn resolved(&self, target: Target) -> Result<Suite> {
+        Ok(Suite {
+            agent: self.agent.for_target(target, "agent")?,
+            judge: self.judge.for_target(target, "judge")?,
+            // RUST NOTE: `map` + `transpose` turns Option<Result<T>> into
+            // Result<Option<T>>, so `?` works on an optional value.
+            second_judge: self
+                .second_judge
+                .as_ref()
+                .map(|j| j.for_target(target, "second_judge"))
+                .transpose()?,
+            scenarios: self.scenarios.clone(),
+            targeted: self.targeted,
+        })
+    }
+
+    fn validate(&self) -> Result<()> {
+        validate(&self.agent, &self.judge, &self.scenarios)?;
+        if let Some(second) = &self.second_judge {
+            let second = second.judge_kind().context("second_judge")?;
+            if second.label() == self.judge.judge_kind()?.label() {
+                bail!(
+                    "second_judge must differ from judge; the same judge at temperature 0 just repeats itself"
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -332,6 +372,22 @@ scenarios:
             )
         );
         assert!(format!("{:#}", parse(&yaml).unwrap_err()).contains("judge takes no"));
+    }
+
+    #[test]
+    fn second_judge_is_optional_and_must_differ() {
+        let base = format!("agent: {{ model: m }}{SCENARIO}");
+        assert!(parse(&base).unwrap().second_judge.is_none());
+        let with = |second: &str| format!("{base}second_judge: {second}\n");
+        let suite = parse(&with("{ provider: openai, model: gpt }")).unwrap();
+        assert_eq!(
+            suite.second_judge.unwrap().judge_kind().unwrap().label(),
+            "openai/gpt"
+        );
+        let err = format!("{:#}", parse(&with("{ model: m }")).unwrap_err());
+        assert!(err.contains("must differ"), "{err}");
+        let split = parse(&with("{ local: { model: q }, ci: { model: r } }")).unwrap();
+        assert!(split.targeted);
     }
 
     #[test]

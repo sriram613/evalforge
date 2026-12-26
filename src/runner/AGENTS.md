@@ -15,6 +15,7 @@
 - Results print in suite order (`buffered`, not `buffer_unordered`), even with `--jobs > 1`.
 - One scenario's error never stops the others. On error, completed turns are kept and checks are cleared (no half verdict).
 - Status: `Pass` iff every check (judge + tool) is met. The judge is skipped when a scenario has no `expect` rules.
+- The second judge runs concurrently with the first (`tokio::join!`). Its failure sets `second_judge_error` and leaves the scenario's status alone. Output: `⚖ judges split on N rules` on the row, the second verdict under each split rule with `-v`, and an agreement line plus the split rules in the summary.
 - Exit codes are set in `main.rs` from this result: 0 pass, 1 any fail/error, 2 setup error.
 - The header shows `target X (why)` only for suites with `local`/`ci` blocks; those runs are saved per target.
 

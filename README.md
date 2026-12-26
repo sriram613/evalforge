@@ -153,6 +153,28 @@ To read a key from another variable, set `api_key: ${TEAM_OPENAI_KEY}`. A key ty
 
 **The judge doesn't have to be a model call EvalForge makes.** `judge:` also takes `http:` or `command:`, like an agent. It receives the whole judge prompt, including the JSON shape to return, as one message, and must reply with that JSON. Use this to judge with your own client, gateway or SDK.
 
+### A second judge
+
+One judge's verdict on a fuzzy rule ("sounds warm") can be a coin flip. Add `second_judge:` (any provider, or `http`/`command`) and it grades every plain-English rule too:
+
+```yaml
+judge:
+  model: mimo-v2.6:9b
+second_judge:
+  model: qwen3.8:27b
+```
+
+The first judge still decides pass/fail. Rules where the two disagree are flagged as too vague, or the answer too borderline, to trust a single verdict. Rewrite those rules, or read those answers yourself. Both judges run at the same time. A second judge that fails is reported but never fails a scenario. It must differ from `judge`, because the same model at temperature 0 just repeats itself.
+
+```
+  ❌ late refund   2/3   12.7s  missed "sounds warm": ...  ⚖ judges split on 2 rules
+  ...
+  Second judge … agreed on 2/6 rules
+    ⚖ "is concise" (late refund): too vague or borderline to trust one verdict
+```
+
+That output came from a test judge that always disagrees, used to check the display (shortened). In real runs on the examples, `mimo-v2.6:9b` and `qwen3.8:27b` agreed on all 19 rules, vague ones included, so expect flags to be rare with similar models. Pairing models from different families, or a local model with a hosted one, is more likely to surface real disagreement.
+
 ### Local on your laptop, hosted in CI
 
 Put settings in `local:` and `ci:` blocks. Settings outside the blocks apply to both:
@@ -306,6 +328,7 @@ The code is split into small modules with a one-way dependency graph. Each modul
 - [x] HTML report and run-to-run comparison to catch regressions
 - [x] Agents behind an HTTP endpoint (with header auth) or a command, not just a model
 - [x] Multi-turn conversations, mock tools and tool-call checks
+- [x] Optional second judge that flags rules the two judges disagree on
 - [x] Any provider for agent and judge (OpenAI, Anthropic, Bedrock, Azure, Gemini, OpenAI-compatible, …), `http`/`command` judges, `local`/`ci` targets
 - [x] Prebuilt binaries and crates.io release
 

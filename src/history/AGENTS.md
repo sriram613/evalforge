@@ -16,7 +16,7 @@
 
 ## Invariants
 - Layout: `<history-dir>/<suite-file-stem>/runs/<YYYYmmdd-HHMMSS.mmm>.json` and `.../report.html`. Timestamped names sort chronologically as strings. A suite with `local`/`ci` blocks passes `Some(target)` and uses `<stem>-local/` or `<stem>-ci/`, so runs on different models are never compared.
-- `RunRecord.target` is optional (`skip_serializing_if`), so adding it did not need a format bump.
+- `RunRecord.target`, `RunRecord.second_judge`, `ScenarioRecord.second_judge_error` and `Check.second` are optional (`skip_serializing_if`), so adding them did not need a format bump. `ScenarioRecord::disagreements()` counts split rules.
 - Any change to `record.rs` or `domain` types that breaks old files must bump `FORMAT_VERSION` (now 2). `latest()` treats an older version as "start a new baseline" with a single note, never an error.
 - Regressed = passed before and not now (fail or error). `Baseline` is the only place this is decided.
 - Scenarios are matched across runs by name.

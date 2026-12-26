@@ -10,6 +10,11 @@ pub(super) fn print_row(s: &ScenarioRecord, change: Option<Change>, width: usize
         Some(Change::New) => "  (new)",
         _ => "",
     };
+    let split = match s.disagreements() {
+        0 => String::new(),
+        1 => "  ⚖ judges split on 1 rule".into(),
+        n => format!("  ⚖ judges split on {n} rules"),
+    };
     match s.status {
         Status::Error => println!(
             "  ⚠️  {:<width$} error  {:>5.1}s  {}{tag}",
@@ -26,7 +31,7 @@ pub(super) fn print_row(s: &ScenarioRecord, change: Option<Change>, width: usize
                 None => format!("all {} expectations met", s.checks.len()),
             };
             println!(
-                "  {mark} {:<width$} {met}/{}  {:>5.1}s  {reason}{tag}",
+                "  {mark} {:<width$} {met}/{}  {:>5.1}s  {reason}{tag}{split}",
                 s.name,
                 s.checks.len(),
                 s.seconds
@@ -59,8 +64,51 @@ fn print_details(s: &ScenarioRecord) {
         let mark = if c.met { "✓" } else { "✗" };
         println!("       {mark} {}", c.expectation);
         println!("           evidence: {}", c.evidence);
+        if let Some(second) = c.second.as_ref().filter(|_| c.disagrees()) {
+            let verdict = if second.met { "met" } else { "missed" };
+            println!(
+                "           ⚖ second judge says {verdict}: {}",
+                second.evidence
+            );
+        }
+    }
+    if let Some(e) = &s.second_judge_error {
+        println!("       ⚖ second judge failed: {e}");
     }
     println!();
+}
+
+/// How often the two judges agreed, and on which rules they didn't.
+fn print_agreement(run: &RunRecord, second: &str) {
+    // RUST NOTE: `move` makes the inner closure own its copy of `s` (a
+    // reference), so it can outlive the outer closure's call.
+    let graded: Vec<_> = run
+        .scenarios
+        .iter()
+        .flat_map(|s| s.checks.iter().map(move |c| (s, c)))
+        .filter(|(_, c)| c.second.is_some())
+        .collect();
+    let split: Vec<_> = graded.iter().filter(|(_, c)| c.disagrees()).collect();
+    let failed = run
+        .scenarios
+        .iter()
+        .filter(|s| s.second_judge_error.is_some())
+        .count();
+    let mut line = format!(
+        "  Second judge {second} agreed on {}/{} rules",
+        graded.len() - split.len(),
+        graded.len()
+    );
+    if failed > 0 {
+        line.push_str(&format!(" · failed on {failed} scenarios (see -v)"));
+    }
+    println!("{line}");
+    for (s, c) in split {
+        println!(
+            "    ⚖ \"{}\" ({}): too vague or borderline to trust one verdict",
+            c.expectation, s.name
+        );
+    }
 }
 
 /// The closing summary lines.
@@ -83,6 +131,9 @@ pub(super) fn print_summary(run: &RunRecord, compared: bool, regressions: &[Stri
         run.scenarios.len(),
         run.seconds
     );
+    if let Some(second) = &run.second_judge {
+        print_agreement(run, second);
+    }
     if !compared {
         return;
     }

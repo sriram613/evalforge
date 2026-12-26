@@ -13,6 +13,7 @@ use crate::suite::Scenario;
 pub(super) struct Runner {
     pub(super) agent: Agent,
     pub(super) judge: Judge,
+    pub(super) second_judge: Option<Judge>,
     pub(super) timeout: Duration,
 }
 
@@ -25,6 +26,7 @@ impl Runner {
             status: Status::Error,
             checks: Vec::new(),
             error: None,
+            second_judge_error: None,
             seconds: 0.0,
         };
         // RUST NOTE: an async block is a future we can `.await` right here;
@@ -45,9 +47,22 @@ impl Runner {
             }
             if !scenario.expect.is_empty() {
                 let transcript = grading::transcript(&record.turns);
-                record.checks =
-                    grading::grade(&self.judge, &scenario.expect, &transcript, self.timeout)
-                        .await?;
+                let grade =
+                    |judge| grading::grade(judge, &scenario.expect, &transcript, self.timeout);
+                // RUST NOTE: `tokio::join!` waits for both futures at once,
+                // so a hosted second judge doesn't add its latency on top.
+                let (primary, second) = tokio::join!(grade(&self.judge), async {
+                    match &self.second_judge {
+                        Some(judge) => Some(grade(judge).await),
+                        None => None,
+                    }
+                });
+                record.checks = primary?;
+                match second {
+                    Some(Ok(checks)) => grading::attach_second(&mut record.checks, checks),
+                    Some(Err(e)) => record.second_judge_error = Some(format!("{e:#}")),
+                    None => {}
+                }
             }
             record
                 .checks

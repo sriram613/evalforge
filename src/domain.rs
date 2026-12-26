@@ -45,8 +45,6 @@ impl Check {
     }
 
     /// True when a second judge looked at this rule and reached the other verdict.
-    // TODO(second judge): used once the runner calls the second judge.
-    #[allow(dead_code)]
     pub fn disagrees(&self) -> bool {
         self.second.as_ref().is_some_and(|s| s.met != self.met)
     }

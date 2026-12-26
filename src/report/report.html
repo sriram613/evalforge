@@ -51,6 +51,8 @@
   .msg.tool pre { border-left: 3px solid var(--accent); }
   @media (max-width: 560px) { .msg { grid-template-columns: 1fr; gap:2px; } .who { padding-top:0; } }
   .evidence { color:var(--muted); font-size:14px; }
+  .split { color:#b45309; font-size:14px; }
+  @media (prefers-color-scheme: dark) { .split { color:#fbbf24; } }
   .error { color: var(--error); }
   footer { color:var(--muted); font-size:13px; margin-top:32px; }
 </style>
@@ -59,7 +61,7 @@
 <main>
   <h1>{{ run.suite }}</h1>
   <p class="meta">
-    {{ run.started_at }} · agent <code>{{ run.agent }}</code> · judge <code>{{ run.judge }}</code> · {{ "%.1f"|format(run.seconds) }}s
+    {{ run.started_at }} · agent <code>{{ run.agent }}</code> · judge <code>{{ run.judge }}</code>{% if run.second_judge %} · second judge <code>{{ run.second_judge }}</code>{% endif %} · {{ "%.1f"|format(run.seconds) }}s
     {% if previous_at %}<br>Compared with the run at {{ previous_at }}{% else %}<br>First saved run of this suite: nothing to compare yet{% endif %}
   </p>
 
@@ -103,7 +105,7 @@
       <div class="label">Expectations</div>
       <ul class="checks">
         {% for c in s.checks %}
-        <li class="{{ 'met' if c.met else 'missed' }}">{{ c.expectation }}<br><span class="evidence">{{ c.evidence }}</span></li>
+        <li class="{{ 'met' if c.met else 'missed' }}">{{ c.expectation }}<br><span class="evidence">{{ c.evidence }}</span>{% if c.second and c.second.met != c.met %}<br><span class="split">⚖ Second judge says {{ 'met' if c.second.met else 'missed' }}: {{ c.second.evidence }}</span>{% endif %}</li>
         {% endfor %}
       </ul>
       {% endif %}

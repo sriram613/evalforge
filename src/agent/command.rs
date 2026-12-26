@@ -14,7 +14,7 @@ use crate::domain::Turn;
 pub(super) async fn ask(argv: &[String], history: &[Turn], input: &str) -> Result<String> {
     // RUST NOTE: slice patterns split a slice into its first item and the rest.
     let [program, args @ ..] = argv else {
-        bail!("agent command is empty");
+        bail!("command is empty");
     };
     let mut child = tokio::process::Command::new(program)
         .args(args)
@@ -25,11 +25,11 @@ pub(super) async fn ask(argv: &[String], history: &[Turn], input: &str) -> Resul
         // If we time out and drop the future, don't leave the program running.
         .kill_on_drop(true)
         .spawn()
-        .with_context(|| format!("cannot start agent command `{}`", argv.join(" ")))?;
+        .with_context(|| format!("cannot start command `{}`", argv.join(" ")))?;
 
     // RUST NOTE: `take()` moves the stdin handle out of the child, so we own it
     // and can close it to signal end of input.
-    let mut stdin = child.stdin.take().context("agent stdin unavailable")?;
+    let mut stdin = child.stdin.take().context("command stdin unavailable")?;
     let write = async move {
         // RUST NOTE: an `async move` block is a future that owns `stdin`;
         // when it finishes, `stdin` is dropped, which closes the pipe.
@@ -45,11 +45,11 @@ pub(super) async fn ask(argv: &[String], history: &[Turn], input: &str) -> Resul
     // blocks writing stdout that nobody is reading yet.
     // RUST NOTE: `tokio::join!` polls both futures concurrently and waits for both.
     let (written, output) = tokio::join!(write, child.wait_with_output());
-    let output = output.context("agent command failed")?;
+    let output = output.context("command failed to run")?;
     written.context("cannot write to agent stdin")?;
     if !output.status.success() {
         bail!(
-            "agent command exited with {}: {}",
+            "command exited with {}: {}",
             output.status,
             truncate(String::from_utf8_lossy(&output.stderr).trim(), 300)
         );

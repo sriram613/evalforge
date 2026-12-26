@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::agent::Agent;
-use crate::domain::{Check, Turn};
+use crate::domain::{Check, SecondOpinion, Turn};
 
 /// Who grades.
 pub enum Judge {
@@ -138,6 +138,18 @@ pub async fn grade(
         .context(format!("judge reply invalid after {ATTEMPTS} attempts"))
 }
 
+/// Attach a second judge's verdicts to the primary judge's checks, rule by
+/// rule. Both lists have one check per expectation, in order (`parse_checks`
+/// guarantees it), so they line up by position.
+pub fn attach_second(primary: &mut [Check], second: Vec<Check>) {
+    for (check, other) in primary.iter_mut().zip(second) {
+        check.second = Some(SecondOpinion {
+            met: other.met,
+            evidence: other.evidence,
+        });
+    }
+}
+
 /// The whole prompt as one message, for judges with no system prompt or
 /// structured output: instructions, the JSON shape, then the task.
 fn text_prompt(prompt: &str) -> String {
@@ -206,6 +218,17 @@ mod tests {
     fn text_prompt_carries_instructions_and_schema() {
         let p = text_prompt("TASK");
         assert!(p.starts_with(JUDGE_SYSTEM) && p.contains("\"evidence\"") && p.ends_with("TASK"));
+    }
+
+    #[test]
+    fn second_opinion_lines_up_by_rule() {
+        let mut primary = parse_checks(TWO_MET, 2).unwrap();
+        let second = parse_checks(&TWO_MET.replacen("true", "false", 1), 2).unwrap();
+        attach_second(&mut primary, second);
+        assert!(primary[0].disagrees() && !primary[1].disagrees());
+        assert_eq!(primary[0].second.as_ref().unwrap().evidence, "says a");
+        // The primary verdict is untouched.
+        assert!(primary[0].met);
     }
 
     #[test]

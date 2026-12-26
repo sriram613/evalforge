@@ -18,6 +18,9 @@ pub struct RunRecord {
     /// format v2 shipped; optional so older v2 files still load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The second judge's label, when the suite has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_judge: Option<String>,
     pub seconds: f64,
     pub scenarios: Vec<ScenarioRecord>,
 }
@@ -30,6 +33,10 @@ pub struct ScenarioRecord {
     pub status: Status,
     pub checks: Vec<Check>,
     pub error: Option<String>,
+    /// Why the second judge gave no verdicts for this scenario. Its failure
+    /// never fails the scenario: the primary judge's verdict stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_judge_error: Option<String>,
     pub seconds: f64,
 }
 
@@ -43,6 +50,13 @@ pub enum Status {
     Error,
 }
 
+impl ScenarioRecord {
+    /// Rules where the second judge reached the other verdict.
+    pub fn disagreements(&self) -> usize {
+        self.checks.iter().filter(|c| c.disagrees()).count()
+    }
+}
+
 impl RunRecord {
     pub fn new(suite: String, agent: String, judge: String) -> Self {
         RunRecord {
@@ -52,6 +66,7 @@ impl RunRecord {
             agent,
             judge,
             target: None,
+            second_judge: None,
             seconds: 0.0,
             scenarios: Vec::new(),
         }

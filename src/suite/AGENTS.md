@@ -5,7 +5,7 @@
 
 ## Public API
 - `Suite::load(path, target)` / `Suite::parse(text, target)` — read, parse, merge the `target` blocks, validate. All setup errors surface here (exit code 2).
-- `Suite { agent: AgentConfig, judge: AgentConfig, scenarios: Vec<Scenario>, targeted: bool }` — the judge uses the same config type as the agent.
+- `Suite { agent: AgentConfig, judge: AgentConfig, second_judge: Option<AgentConfig>, scenarios: Vec<Scenario>, targeted: bool }` — judges use the same config type as the agent. `second_judge` must differ from `judge` (by label) and may have `local`/`ci` blocks.
 - `AgentConfig::kind() -> AgentKind` — the strict form: `Model { model: ModelSpec, system, tools } | Http(HttpAgent) | Command(argv)`. `judge_kind()` is the same but rejects `system` and `tools`.
 - `AgentConfig::for_target(target, role)` — merge the chosen `local`/`ci` block into the surrounding settings.
 - `Target { Local, Ci }`, `Target::detect(flag, env)` — `--target`, else `ci` when `CI` is set (not `0`/`false`/`no`).

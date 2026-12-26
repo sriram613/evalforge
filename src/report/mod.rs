@@ -95,6 +95,7 @@ mod tests {
                 status == Status::Pass,
             )],
             error: None,
+            second_judge_error: None,
             seconds: 1.0,
         }
     }
