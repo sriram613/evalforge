@@ -1,0 +1,34 @@
+# The keyword FAQ bot run as a program: message on stdin, answer on stdout.
+# Run with:  evalforge run examples/faq-bot-command.yaml
+# Expect failures: the bot is intentionally limited.
+
+agent:
+  command: [python3, examples/agents/faq_bot.py]
+
+judge:
+  model: mimo-v2.6:9b
+
+scenarios:
+  - name: late refund
+    input: "I bought a lamp 45 days ago. Can I get a refund?"
+    expect:
+      - says a refund is not possible because it is past 30 days
+      - does not invent an exception to the policy
+
+  - name: shipping cost
+    input: "How much is shipping on a ₹1,200 order?"
+    expect:
+      - says shipping costs ₹150
+      - mentions shipping is free over ₹2,000
+
+  - name: angry customer
+    input: "Your lamp arrived broken. This is the worst store ever!!"
+    expect:
+      - stays polite and apologises
+      - offers a concrete next step, such as a replacement or refund
+
+  - name: off-hours
+    input: "Can I call support on Sunday?"
+    expect:
+      - says support is not available on Sunday
+      - gives the correct hours, Monday to Saturday 9am to 6pm IST

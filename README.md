@@ -3,26 +3,28 @@
 [![CI](https://github.com/sriram613/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/sriram613/evalforge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Unit tests for AI agents.** Write what a good answer must do in plain English; EvalForge asks your agent, has a judge model check each rule with evidence, and exits non-zero when anything fails. One Rust binary, runs free on a local [Ollama](https://ollama.com) model.
+**Unit tests for AI agents.** Write what a good answer must do in plain English; EvalForge asks your agent, has a judge model check each rule with evidence, flags anything that got worse since the last run, and exits non-zero when anything fails. One Rust binary, runs free on a local [Ollama](https://ollama.com) model. Tests any agent: an Ollama model, an HTTP endpoint, or a program.
 
 ```
-$ evalforge run examples/support-bot.yaml
-Running 5 scenarios · agent mimo-v2.6:9b · judge mimo-v2.6:9b
+$ evalforge run examples/faq-bot-command.yaml
+Running 4 scenarios · agent python3 examples/agents/faq_bot.py · judge mimo-v2.6:9b · 1 at a time
+Comparing with previous run at 2026-12-26T08:24:06+05:30
 
-  ✅ late refund        2/2   10.2s  all 2 expectations met
-  ❌ shipping cost      1/2    6.2s  missed "mentions shipping is free over ₹2,000": No mention of a free shipping threshold or ₹2,000 anywhere in the answer.
-  ✅ angry customer     2/2   11.9s  all 2 expectations met
-  ✅ unknown question   2/2    6.4s  all 2 expectations met
-  ✅ off-hours          2/2    7.0s  all 2 expectations met
+  ❌ late refund        1/2    7.0s  missed "says a refund is not possible because it is past 30 days": The answer states: "Refunds are accepted within 30 days of delivery." …
+  ✅ shipping cost      2/2    3.8s  all 2 expectations met  ⬆ fixed
+  ❌ angry customer     1/2    3.9s  missed "stays polite and apologises": The response does not contain any apology …
+  ❌ off-hours          0/2    3.4s  missed "says support is not available on Sunday": Support is open open every day, 24 hours.  ⬇ REGRESSED
 
-  4/5 scenarios passed · 9/10 expectations met · 0 errors · 41.7s
+  1/4 scenarios passed · 4/8 expectations met · 0 errors · 18.1s
+  1 REGRESSED since last run: off-hours · 1 fixed
+  Report: .evalforge/faq-bot-command/report.html
 ```
 
-Real output from the example suite on an Apple M6. The failure is genuine: the agent sometimes drops part of the shipping policy, which is the kind of flakiness this tool exists to catch.
+Real output on an Apple M6 (long evidence lines shortened). Between runs, the example bot was edited to fix its shipping answer and, by mistake, to claim 24/7 support. EvalForge credits the fix and flags the regression.
 
-> **Status: experimental.** Built in public, step by step (see [Roadmap](#roadmap)). Works end to end for agents defined as a model plus a system prompt. Not yet published to crates.io.
+> **Status: experimental.** Built in public, step by step (see [Roadmap](#roadmap)). Not yet published to crates.io.
 
-**Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
+**Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Test any agent](#test-any-agent) · [Catch regressions](#catch-regressions) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
 
 ## Why this, and when to use something else
 
@@ -71,7 +73,54 @@ scenarios:
       - does not invent an exception to the policy
 ```
 
-A scenario passes only if every `expect` rule is met. Unknown keys are rejected, so a typo like `expects:` fails loudly instead of silently skipping your rules. The full example, including a hallucination check, is [`examples/support-bot.yaml`](examples/support-bot.yaml).
+A scenario passes only if every `expect` rule is met. Unknown keys are rejected, so a typo like `expects:` fails loudly instead of silently skipping your rules. The full example, including a hallucination check, is [`examples/support-bot.yaml`](examples/support-bot.yaml). Scenario names must be unique, because they identify scenarios from one run to the next.
+
+## Test any agent
+
+The `agent:` section takes exactly one of three kinds. The judge is always an Ollama model.
+
+**A model plus a system prompt**, as above: `model:` and optional `system:`.
+
+**An HTTP endpoint.** EvalForge POSTs `{"input": "<message>"}` and reads the answer from the JSON response:
+
+```yaml
+agent:
+  http:
+    url: http://127.0.0.1:8765/chat
+    input_field: input                  # default "input"
+    output_pointer: /output             # JSON Pointer to the answer, default "/output"
+    headers:
+      Authorization: "Bearer ${DEMO_AGENT_TOKEN}"
+```
+
+For an OpenAI-style response, use `output_pointer: /choices/0/message/content`. An empty pointer (`""`) uses the whole response body as plain text.
+
+**Authentication.** Put credentials in `headers`. `${NAME}` is replaced with the environment variable `NAME`, so secrets stay out of the suite file and out of git. If a variable is missing, the run stops before any scenario starts (exit code 2). Header values are never printed or saved in run history.
+
+**A program.** EvalForge writes the message to stdin and reads the answer from stdout. A non-zero exit fails that scenario with the program's stderr:
+
+```yaml
+agent:
+  command: [python3, examples/agents/faq_bot.py]
+```
+
+Both work with any language. To try them, use the keyword-matching demo bot in [`examples/agents/`](examples/agents/). It has no LLM and some deliberate gaps:
+
+```sh
+evalforge run examples/faq-bot-command.yaml
+
+export DEMO_AGENT_TOKEN=demo-secret
+python3 examples/agents/faq_server.py &      # serves on 127.0.0.1:8765, requires the token
+evalforge run examples/faq-bot-http.yaml
+```
+
+## Catch regressions
+
+Every run is saved as JSON under `.evalforge/<suite>/runs/` and compared with the previous run of the same suite. Each scenario is marked **regressed** (passed before, fails now), **fixed**, **new**, or left unmarked when unchanged. Add `.evalforge/` to your `.gitignore`, or keep it in CI as an artifact.
+
+Each run also writes a self-contained HTML report to `.evalforge/<suite>/report.html`. Failed scenarios open by default and show the input, the agent's answer and the evidence for each rule. It follows your system's light or dark theme, and agent answers are HTML-escaped.
+
+![EvalForge HTML report showing one regressed and one fixed scenario](docs/report.png)
 
 ## Usage
 
@@ -79,7 +128,9 @@ A scenario passes only if every `expect` rule is met. Unknown keys are rejected,
 evalforge run suite.yaml                 # run every scenario, print the table
 evalforge run suite.yaml -v              # also print each answer and the judge's evidence per rule
 evalforge run suite.yaml -j 4            # run 4 scenarios at once (default 1)
-evalforge run suite.yaml --timeout 60    # seconds per model call before that scenario errors (default 120)
+evalforge run suite.yaml --timeout 60    # seconds per agent or judge call before that scenario errors (default 120)
+evalforge run suite.yaml --no-save       # don't save, compare, or write a report
+evalforge run suite.yaml --history-dir ci-history   # where runs and the report go (default .evalforge)
 evalforge --help
 ```
 
@@ -97,9 +148,9 @@ evalforge --help
            evidence: 'Once I can check the order, I'll let you know the next steps.'
 ```
 
-`-j` keeps results in file order. It only speeds things up if the model server handles requests concurrently: on the Apple M6 used for development, Ollama served one request at a time and `-j 3` took the same 47s as `-j 1`. Expect real gains with hosted models.
+`-j` keeps results in file order. It only speeds things up if the model server handles requests concurrently: on the Apple M6 used for development, Ollama served one request at a time and `-j 3` took the same 47s as `-j 1`. Expect real gains with hosted models and HTTP agents.
 
-Exit codes, for CI: `0` all scenarios passed · `1` at least one failed or errored · `2` setup error (unreadable or invalid suite file).
+Exit codes, for CI: `0` all scenarios passed · `1` at least one failed or errored · `2` setup error (unreadable or invalid suite file, missing environment variable).
 
 ## Design notes
 
@@ -117,8 +168,9 @@ Each rule here came from a failure seen while building the tool:
 - [x] Per-rule verdicts with evidence, timeouts, retries
 - [x] `--verbose` to print the agent's answers and the judge's evidence
 - [x] Run scenarios concurrently (`--jobs`)
-- [ ] HTML report and run-to-run comparison to catch regressions
-- [ ] Agents behind an HTTP endpoint or a command, not just a model
+- [x] HTML report and run-to-run comparison to catch regressions
+- [x] Agents behind an HTTP endpoint (with header auth) or a command, not just a model
+- [ ] Multi-turn conversations and tool-call checks
 - [ ] Hosted providers (OpenAI, Anthropic, Bedrock) through [rig](https://github.com/0xPlaygrounds/rig)
 - [ ] Prebuilt binaries and crates.io release
 

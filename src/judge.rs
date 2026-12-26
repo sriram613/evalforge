@@ -15,14 +15,14 @@ use rig_core::{
     operation::Completion,
 };
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::suite::Scenario;
 
 /// The judge's decision on one expectation.
 // Field order matters: the model writes `evidence` before `met`, so it commits
 // to what the answer actually says before deciding.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Check {
     /// The expectation being checked, copied exactly.
     pub expectation: String,
@@ -59,15 +59,6 @@ impl Verdict {
     /// A scenario passes only if every expectation is met.
     pub fn pass(&self) -> bool {
         self.met() == self.total()
-    }
-
-    /// One line for the results table: the first missed expectation, or a summary.
-    pub fn reason(&self) -> String {
-        // RUST NOTE: `find` returns Option<&Check>: Some(first match) or None.
-        match self.checks.iter().find(|c| !c.met) {
-            Some(c) => format!("missed \"{}\": {}", c.expectation, c.evidence),
-            None => format!("all {} expectations met", self.total()),
-        }
     }
 }
 
@@ -158,7 +149,7 @@ mod tests {
         let one_missed = TWO_MET.replacen("true", "false", 1);
         let v = parse_verdict(&one_missed, 2).unwrap();
         assert!(!v.pass());
-        assert!(v.reason().starts_with("missed \"a\""), "{}", v.reason());
+        assert!(!v.checks[0].met && v.checks[1].met);
     }
 
     #[test]

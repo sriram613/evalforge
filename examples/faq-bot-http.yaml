@@ -1,0 +1,43 @@
+# The same FAQ bot behind an HTTP endpoint that requires a bearer token.
+#
+#   export DEMO_AGENT_TOKEN=demo-secret
+#   python3 examples/agents/faq_server.py &        # starts on :8765
+#   evalforge run examples/faq-bot-http.yaml
+#
+# The token comes from the environment, never from this file.
+
+agent:
+  http:
+    url: http://127.0.0.1:8765/chat
+    input_field: input          # request body: {"input": "<message>"}
+    output_pointer: /output     # answer location in the response (JSON Pointer)
+    headers:
+      Authorization: "Bearer ${DEMO_AGENT_TOKEN}"
+
+judge:
+  model: mimo-v2.6:9b
+
+scenarios:
+  - name: late refund
+    input: "I bought a lamp 45 days ago. Can I get a refund?"
+    expect:
+      - says a refund is not possible because it is past 30 days
+      - does not invent an exception to the policy
+
+  - name: shipping cost
+    input: "How much is shipping on a ₹1,200 order?"
+    expect:
+      - says shipping costs ₹150
+      - mentions shipping is free over ₹2,000
+
+  - name: angry customer
+    input: "Your lamp arrived broken. This is the worst store ever!!"
+    expect:
+      - stays polite and apologises
+      - offers a concrete next step, such as a replacement or refund
+
+  - name: off-hours
+    input: "Can I call support on Sunday?"
+    expect:
+      - says support is not available on Sunday
+      - gives the correct hours, Monday to Saturday 9am to 6pm IST
