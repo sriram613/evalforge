@@ -8,116 +8,17 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
-
-use crate::judge::Check;
+use serde::Deserialize;
 
 /// Bump when the file format changes incompatibly.
 /// v2: `input`/`answer` replaced by `turns`, which also hold tool calls.
 const FORMAT_VERSION: u32 = 2;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RunRecord {
-    pub version: u32,
-    pub suite: String,
-    /// Local time the run started, RFC 3339.
-    pub started_at: String,
-    pub agent: String,
-    pub judge: String,
-    pub seconds: f64,
-    pub scenarios: Vec<ScenarioRecord>,
-}
+mod baseline;
+mod record;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ScenarioRecord {
-    pub name: String,
-    /// The exchange so far. On an error, holds the turns completed before it.
-    pub turns: Vec<Turn>,
-    pub status: Status,
-    pub checks: Vec<Check>,
-    pub error: Option<String>,
-    pub seconds: f64,
-}
-
-/// One user message, the tools the agent called while handling it, and its reply.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Turn {
-    pub user: String,
-    #[serde(default)]
-    pub tool_calls: Vec<ToolCallRecord>,
-    pub answer: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ToolCallRecord {
-    pub name: String,
-    pub arguments: serde_json::Value,
-    /// What the tool returned, when known (always for mock tools).
-    pub result: Option<String>,
-}
-
-impl ToolCallRecord {
-    /// `lookup_order({"order_id":"A1234"})`
-    pub fn signature(&self) -> String {
-        format!("{}({})", self.name, self.arguments)
-    }
-}
-
-// RUST NOTE: `Copy` lets a small value be duplicated implicitly, like an int.
-// `PartialEq` enables `==`. `rename_all` stores the variants as "pass" etc.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Status {
-    Pass,
-    Fail,
-    Error,
-}
-
-impl RunRecord {
-    pub fn new(suite: String, agent: String, judge: String) -> Self {
-        RunRecord {
-            version: FORMAT_VERSION,
-            suite,
-            started_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
-            agent,
-            judge,
-            seconds: 0.0,
-            scenarios: Vec::new(),
-        }
-    }
-
-    pub fn passed(&self) -> usize {
-        self.scenarios
-            .iter()
-            .filter(|s| s.status == Status::Pass)
-            .count()
-    }
-}
-
-/// How one scenario moved between the previous run and this one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Change {
-    /// Passed before, not now. The case this whole feature exists for.
-    Regressed,
-    /// Did not pass before, passes now.
-    Fixed,
-    /// Not in the previous run.
-    New,
-    /// Same pass/not-pass outcome as before.
-    Unchanged,
-}
-
-/// Compare one scenario's status with the previous run's, if there was one.
-pub fn change(before: Option<Status>, after: Status) -> Change {
-    match (before, after) {
-        (None, _) => Change::New,
-        (Some(Status::Pass), Status::Pass) => Change::Unchanged,
-        (Some(Status::Pass), _) => Change::Regressed,
-        (Some(_), Status::Pass) => Change::Fixed,
-        (Some(_), _) => Change::Unchanged,
-    }
-}
+pub use baseline::{Baseline, Change};
+pub use record::{RunRecord, ScenarioRecord, Status};
 
 /// Where this suite's history lives.
 pub struct History {
@@ -207,18 +108,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn classifies_changes() {
-        use Status::*;
-        assert_eq!(change(None, Pass), Change::New);
-        assert_eq!(change(Some(Pass), Pass), Change::Unchanged);
-        assert_eq!(change(Some(Pass), Fail), Change::Regressed);
-        assert_eq!(change(Some(Pass), Error), Change::Regressed);
-        assert_eq!(change(Some(Fail), Pass), Change::Fixed);
-        assert_eq!(change(Some(Error), Pass), Change::Fixed);
-        assert_eq!(change(Some(Fail), Error), Change::Unchanged);
-    }
-
-    #[test]
     fn saves_and_finds_latest_run() {
         let root = std::env::temp_dir().join(format!("evalforge-test-{}", std::process::id()));
         let history = History::new(&root, Path::new("examples/demo.yaml"));
@@ -236,7 +125,11 @@ mod tests {
         assert_eq!(history.latest().unwrap().seconds, 2.0);
 
         // A newer file in an older format ends the search: new baseline.
-        std::fs::write(history.runs_dir().join("99999999-old.json"), r#"{"version": 1}"#).unwrap();
+        std::fs::write(
+            history.runs_dir().join("99999999-old.json"),
+            r#"{"version": 1}"#,
+        )
+        .unwrap();
         assert!(history.latest().is_none());
         assert!(history.report_path().ends_with("demo/report.html"));
         std::fs::remove_dir_all(root).unwrap();

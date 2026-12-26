@@ -15,22 +15,9 @@ use rig_core::{
     operation::Completion,
 };
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-use crate::history::Turn;
-
-/// The judge's decision on one expectation.
-// Field order matters: the model writes `evidence` before `met`, so it commits
-// to what the answer actually says before deciding.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct Check {
-    /// The expectation being checked, copied exactly.
-    pub expectation: String,
-    /// A short quote or paraphrase from the answer that decides this check.
-    pub evidence: String,
-    /// true if the answer meets this expectation.
-    pub met: bool,
-}
+use crate::domain::{Check, Turn};
 
 /// The exact JSON shape the judge must return.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -169,7 +156,7 @@ mod tests {
 
     #[test]
     fn transcript_formats() {
-        use crate::history::ToolCallRecord;
+        use crate::domain::ToolCallRecord;
         let single = Turn {
             user: "hi".into(),
             tool_calls: vec![],

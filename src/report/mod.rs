@@ -1,16 +1,14 @@
 //! Render a run (and its comparison with the previous run) as one HTML file.
 
-use std::collections::HashMap;
-
 use anyhow::{Context, Result};
 use minijinja::{Environment, Value, value::Serde};
 use serde::Serialize;
 
-use crate::history::{Change, RunRecord, ScenarioRecord, Status, change};
+use crate::history::{Baseline, Change, RunRecord, ScenarioRecord};
 
 // RUST NOTE: `include_str!` embeds the file into the binary at compile time,
 // so the installed tool needs no template files next to it.
-const TEMPLATE: &str = include_str!("../templates/report.html");
+const TEMPLATE: &str = include_str!("report.html");
 
 // RUST NOTE: the lifetime `'a` says these views borrow from a RunRecord and
 // can't outlive it. The compiler enforces that.
@@ -33,41 +31,22 @@ struct View<'a> {
     fixed: usize,
 }
 
-/// Per-scenario change versus the previous run, keyed by scenario name.
-pub fn changes(run: &RunRecord, previous: Option<&RunRecord>) -> HashMap<String, Change> {
-    let before: HashMap<&str, Status> = previous
-        .map(|p| {
-            p.scenarios
-                .iter()
-                .map(|s| (s.name.as_str(), s.status))
-                .collect()
-        })
-        .unwrap_or_default();
-    run.scenarios
+pub fn render(run: &RunRecord, baseline: &Baseline) -> Result<String> {
+    let rows: Vec<Row> = run
+        .scenarios
         .iter()
-        .map(|s| {
-            (
-                s.name.clone(),
-                change(before.get(s.name.as_str()).copied(), s.status),
-            )
+        .map(|s| Row {
+            scenario: s,
+            // On a first run there are no change badges; the template hides them.
+            change: baseline
+                .change(&s.name, s.status)
+                .unwrap_or(Change::Unchanged),
         })
-        .collect()
-}
-
-pub fn render(run: &RunRecord, previous: Option<&RunRecord>) -> Result<String> {
-    let changes = changes(run, previous);
-    let count = |c: Change| changes.values().filter(|v| **v == c).count();
+        .collect();
+    let count = |c: Change| rows.iter().filter(|r| r.change == c).count();
     let view = View {
         run,
-        previous_at: previous.map(|p| p.started_at.as_str()),
-        rows: run
-            .scenarios
-            .iter()
-            .map(|s| Row {
-                scenario: s,
-                change: changes[&s.name],
-            })
-            .collect(),
+        previous_at: baseline.started_at(),
         passed: run.passed(),
         total: run.scenarios.len(),
         met: run
@@ -79,6 +58,7 @@ pub fn render(run: &RunRecord, previous: Option<&RunRecord>) -> Result<String> {
         expectations: run.scenarios.iter().map(|s| s.checks.len()).sum(),
         regressions: count(Change::Regressed),
         fixed: count(Change::Fixed),
+        rows,
     };
 
     let mut env = Environment::new();
@@ -93,8 +73,8 @@ pub fn render(run: &RunRecord, previous: Option<&RunRecord>) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::{ToolCallRecord, Turn};
-    use crate::judge::Check;
+    use crate::domain::{Check, ToolCallRecord, Turn};
+    use crate::history::Status;
 
     fn scenario(name: &str, status: Status, answer: &str) -> ScenarioRecord {
         ScenarioRecord {
@@ -133,12 +113,7 @@ mod tests {
             scenario("brand new", Status::Pass, "hi"),
         ];
 
-        let c = changes(&run, Some(&prev));
-        assert_eq!(c["refund"], Change::Regressed);
-        assert_eq!(c["tone"], Change::Fixed);
-        assert_eq!(c["brand new"], Change::New);
-
-        let html = render(&run, Some(&prev)).unwrap();
+        let html = render(&run, &Baseline::new(Some(&prev))).unwrap();
         assert!(html.contains(r#"class="badge c-regressed""#));
         assert!(
             !html.contains("<script>alert(1)</script>"),
@@ -157,7 +132,7 @@ mod tests {
     fn renders_first_run_without_comparison() {
         let mut run = RunRecord::new("demo".into(), "a".into(), "j".into());
         run.scenarios = vec![scenario("refund", Status::Pass, "ok")];
-        let html = render(&run, None).unwrap();
+        let html = render(&run, &Baseline::new(None)).unwrap();
         assert!(html.contains("nothing to compare yet"));
         // No change badges at all on a first run (the CSS still names the classes).
         assert!(!html.contains(r#"class="badge c-"#));

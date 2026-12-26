@@ -4,8 +4,7 @@
 //! "Was lookup_order called with order_id A1234?" has an exact answer, so
 //! asking a model would only add a way to get it wrong.
 
-use crate::history::{ToolCallRecord, Turn};
-use crate::judge::Check;
+use crate::domain::{Check, ToolCallRecord, Turn};
 use crate::suite::{Scenario, ToolExpectation};
 
 /// One `Check` per `expect_tools` and `forbid_tools` entry, in that order.
