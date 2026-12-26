@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
+use crate::suite::Target;
+
 // RUST NOTE: clap's derive turns this struct into a command-line parser.
 // Doc comments become the --help text.
 /// Unit tests for AI agents.
@@ -45,4 +47,8 @@ pub struct RunArgs {
     /// Don't save this run, compare it, or write a report.
     #[arg(long)]
     pub no_save: bool,
+    /// Which `local`/`ci` blocks of the suite to use. Default: `ci` when the
+    /// CI environment variable is set (as CI services do), else `local`.
+    #[arg(long, value_enum)]
+    pub target: Option<Target>,
 }

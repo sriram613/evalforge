@@ -4,7 +4,7 @@
 [![crates.io](https://img.shields.io/crates/v/evalforge.svg)](https://crates.io/crates/evalforge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Unit tests for AI agents.** Write what a good answer must do in plain English; EvalForge asks your agent, has a judge model check each rule with evidence, checks its tool calls exactly, flags anything that got worse since the last run, and exits non-zero when anything fails. One Rust binary, runs free on a local [Ollama](https://ollama.com) model. Tests any agent (an Ollama model, an HTTP endpoint, or a program) over single messages or whole conversations.
+**Unit tests for AI agents.** Write what a good answer must do in plain English; EvalForge asks your agent, has a judge model check each rule with evidence, checks its tool calls exactly, flags anything that got worse since the last run, and exits non-zero when anything fails. One Rust binary. Runs free on a local [Ollama](https://ollama.com) model, or on OpenAI, Anthropic, Bedrock, Azure, Gemini or any OpenAI-compatible server, with different choices for your laptop and CI. Tests any agent (a model, an HTTP endpoint, or a program) over single messages or whole conversations.
 
 ```
 $ evalforge run examples/faq-bot-command.yaml
@@ -27,7 +27,7 @@ Real output on an Apple M6 (long evidence lines shortened). Between runs, the ex
 
 **Website:** [sriram613.github.io/evalforge](https://sriram613.github.io/evalforge/)
 
-**Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Test any agent](#test-any-agent) · [Conversations and tool calls](#conversations-and-tool-calls) · [Catch regressions](#catch-regressions) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
+**Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Test any agent](#test-any-agent) · [Choose where models run](#choose-where-models-run) · [Conversations and tool calls](#conversations-and-tool-calls) · [Catch regressions](#catch-regressions) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
 
 ## Why this, and when to use something else
 
@@ -38,12 +38,12 @@ Mature tools already solve this. [promptfoo](https://github.com/promptfoo/prompt
 EvalForge is deliberately small, and differs in three ways:
 
 - **No runtime to install.** A single compiled binary; no Node or Python environment in your CI image.
-- **Local and free by default.** Built around Ollama, so the agent and the judge can run on a laptop with no API key.
+- **Local and free by default.** The agent and the judge can run on a laptop through Ollama with no API key; CI can use a hosted model from the same suite file.
 - **The judge only answers yes/no per rule, with evidence.** Pass/fail is computed in code. Models are bad at keeping a score, a flag and a reason consistent; see [Design notes](#design-notes).
 
 ## Quick start
 
-You need [Ollama](https://ollama.com/download). Rust is not required.
+For the example you need [Ollama](https://ollama.com/download); for hosted models, see [Choose where models run](#choose-where-models-run). Rust is not required.
 
 **1. Install EvalForge.** Download the binary for your platform from the [latest release](https://github.com/sriram613/evalforge/releases/latest):
 
@@ -93,7 +93,7 @@ A scenario passes only if every `expect` rule is met. Unknown keys are rejected,
 
 ## Test any agent
 
-The `agent:` section takes exactly one of three kinds. The judge is always an Ollama model.
+The `agent:` section takes exactly one of three kinds. The `judge:` section takes the same three (see [Choose where models run](#choose-where-models-run)).
 
 **A model plus a system prompt**, as above: `model:` and optional `system:`.
 
@@ -129,6 +129,62 @@ export DEMO_AGENT_TOKEN=demo-secret
 python3 examples/agents/faq_server.py &      # serves on 127.0.0.1:8765, requires the token
 evalforge run examples/faq-bot-http.yaml
 ```
+
+## Choose where models run
+
+`agent:` and `judge:` both accept a `provider`. Leave it out and you get Ollama, so `model: mimo-v2.6:9b` keeps working.
+
+```yaml
+judge:
+  provider: bedrock
+  model: anthropic.claude-sonnet-4-20250514-v1:0
+  region: us-east-1
+```
+
+| `provider` | Settings | API key, read from |
+|---|---|---|
+| `ollama` (default) | optional `base_url` for a remote server (or `OLLAMA_API_BASE_URL`) | `OLLAMA_API_KEY`, optional |
+| `openai`, `anthropic`, `gemini`, `groq`, `mistral`, `openrouter`, `together`, `deepseek` | optional `base_url` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, … (the provider's usual name) |
+| `azure` (Azure OpenAI, Foundry deployments) | `base_url` = your resource endpoint, `model` = deployment name, optional `api_version` | `AZURE_API_KEY` |
+| `bedrock` | optional `region` | your normal AWS credentials (env, profile, SSO, CI role) |
+| `openai-compatible` (vLLM, LM Studio, llama.cpp, LiteLLM, …) | `base_url`, e.g. `http://gpu-box:8000/v1` | none unless you set `api_key` |
+
+To read a key from another variable, set `api_key: ${TEAM_OPENAI_KEY}`. A key typed directly into the file is rejected, so it can't end up in git. A missing key stops the run before any scenario starts (exit code 2). YAML note: `${...}` needs quotes inside a one-line `{ ... }` map, so put settings one per line as shown.
+
+**The judge doesn't have to be a model call EvalForge makes.** `judge:` also takes `http:` or `command:`, like an agent. It receives the whole judge prompt, including the JSON shape to return, as one message, and must reply with that JSON. Use this to judge with your own client, gateway or SDK.
+
+### Local on your laptop, hosted in CI
+
+Put settings in `local:` and `ci:` blocks. Settings outside the blocks apply to both:
+
+```yaml
+agent:
+  system: You are the support assistant for Lumen...
+  local:
+    model: mimo-v2.6:9b
+  ci:
+    provider: openai
+    model: gpt-4.1-mini
+judge:
+  local:
+    model: mimo-v2.6:9b
+  ci:
+    provider: anthropic
+    model: claude-haiku-5-5
+```
+
+EvalForge picks `ci` when the `CI` environment variable is set, as GitHub Actions, GitLab, CircleCI and Azure Pipelines do, and `local` otherwise, so nobody needs a flag. A developer who forgets a flag never spends money on a hosted model by accident. Override with `--target local` or `--target ci`. Both blocks are checked on every run, so a mistake in `ci:` fails on your laptop, not first in CI. Each target keeps its own history, so switching models doesn't show up as fake regressions. Full example: [`examples/targets.yaml`](examples/targets.yaml).
+
+In GitHub Actions, pass the key as a secret:
+
+```yaml
+- run: evalforge run evals/support.yaml
+  env:
+    OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+What's been run for real: Ollama, `openai-compatible` (against Ollama's own `/v1` endpoint), and a `command` judge, each live, plus the `local`/`ci` switch. The hosted providers go through [rig](https://github.com/0xPlaygrounds/rig) and are unit-tested without network, but haven't yet been run against real accounts. Please open an issue if one misbehaves.
 
 ## Conversations and tool calls
 
@@ -190,7 +246,7 @@ The HTML report shows each conversation turn by turn, with every tool call, its 
 
 ## Catch regressions
 
-Every run is saved as JSON under `.evalforge/<suite>/runs/` and compared with the previous run of the same suite. Each scenario is marked **regressed** (passed before, fails now), **fixed**, **new**, or left unmarked when unchanged. Add `.evalforge/` to your `.gitignore`, or keep it in CI as an artifact.
+Every run is saved as JSON under `.evalforge/<suite>/runs/` and compared with the previous run of the same suite (a suite with `local`/`ci` blocks uses `<suite>-local/` and `<suite>-ci/`). Each scenario is marked **regressed** (passed before, fails now), **fixed**, **new**, or left unmarked when unchanged. Add `.evalforge/` to your `.gitignore`, or keep it in CI as an artifact.
 
 Each run also writes a self-contained HTML report to `.evalforge/<suite>/report.html`. Failed scenarios open by default and show the conversation, tool calls and the evidence for each rule. It follows your system's light or dark theme, and agent answers are HTML-escaped.
 
@@ -205,6 +261,7 @@ evalforge run suite.yaml -j 4            # run 4 scenarios at once (default 1)
 evalforge run suite.yaml --timeout 60    # seconds per agent or judge call before that scenario errors (default 120)
 evalforge run suite.yaml --no-save       # don't save, compare, or write a report
 evalforge run suite.yaml --history-dir ci-history   # where runs and the report go (default .evalforge)
+evalforge run suite.yaml --target ci     # use the suite's `ci:` blocks (default: ci if $CI is set, else local)
 evalforge --help
 ```
 
@@ -224,7 +281,7 @@ evalforge --help
 
 `-j` keeps results in file order. It only speeds things up if the model server handles requests concurrently: on the Apple M6 used for development, Ollama served one request at a time and `-j 3` took the same 47s as `-j 1`. Expect real gains with hosted models and HTTP agents.
 
-Exit codes, for CI: `0` all scenarios passed · `1` at least one failed or errored · `2` setup error (unreadable or invalid suite file, missing environment variable).
+Exit codes, for CI: `0` all scenarios passed · `1` at least one failed or errored · `2` setup error (unreadable or invalid suite file, missing API key or environment variable).
 
 ## Design notes
 
@@ -249,7 +306,7 @@ The code is split into small modules with a one-way dependency graph. Each modul
 - [x] HTML report and run-to-run comparison to catch regressions
 - [x] Agents behind an HTTP endpoint (with header auth) or a command, not just a model
 - [x] Multi-turn conversations, mock tools and tool-call checks
-- [ ] Hosted providers (OpenAI, Anthropic, Bedrock) through [rig](https://github.com/0xPlaygrounds/rig)
+- [x] Any provider for agent and judge (OpenAI, Anthropic, Bedrock, Azure, Gemini, OpenAI-compatible, …), `http`/`command` judges, `local`/`ci` targets
 - [x] Prebuilt binaries and crates.io release
 
 ## License

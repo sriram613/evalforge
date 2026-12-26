@@ -58,11 +58,7 @@ fn expected(expectation: &ToolExpectation, calls: &[(usize, &ToolCallRecord)]) -
         ),
         (None, None) => (false, format!("never called `{name}`; {}", made(calls))),
     };
-    Check {
-        expectation: description,
-        evidence,
-        met,
-    }
+    Check::new(description, evidence, met)
 }
 
 fn forbidden(name: &str, calls: &[(usize, &ToolCallRecord)]) -> Check {
@@ -70,11 +66,7 @@ fn forbidden(name: &str, calls: &[(usize, &ToolCallRecord)]) -> Check {
         Some((turn, c)) => (false, format!("called {} in turn {turn}", c.signature())),
         None => (true, format!("never called `{name}`; {}", made(calls))),
     };
-    Check {
-        expectation: format!("does not call `{name}`"),
-        evidence,
-        met,
-    }
+    Check::new(format!("does not call `{name}`"), evidence, met)
 }
 
 /// Summary of what was called, for evidence text.

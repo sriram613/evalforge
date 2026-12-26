@@ -9,31 +9,53 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use futures::stream::{self, StreamExt};
-use rig_core::providers::ollama::Ollama;
 
 use self::scenario::Runner;
 use crate::agent::Agent;
 use crate::cli::RunArgs;
+use crate::grading::Judge;
 use crate::history::{Baseline, Change, History, RunRecord};
-use crate::report;
-use crate::suite::Suite;
+use crate::suite::{AgentKind, Suite, Target};
+use crate::{provider, report};
 
 /// Returns Ok(true) when every scenario passed.
 pub async fn run(args: RunArgs) -> Result<bool> {
-    let suite = Suite::load(&args.suite)?;
+    let env = |name: &str| std::env::var(name).ok();
+    let (target, why) = Target::detect(args.target, &env);
+    let suite = Suite::load(&args.suite, target)?;
     let kind = suite.agent.kind()?;
     let agent_label = kind.label();
-    let ollama = Ollama::new();
-    // RUST NOTE: `.into()` converts the concrete Ollama model into the
-    // provider-agnostic DynModel, so agent.rs and judge.rs don't care which
-    // provider is behind it.
+    let judge_kind = suite.judge.judge_kind()?;
+    let judge_label = judge_kind.label();
+    // RUST NOTE: a closure can be passed where a function is expected; this
+    // one captures `env`. The provider module is the only place that knows
+    // individual providers.
+    let make_model = |spec: &_| provider::build(spec, &env);
     let runner = Runner {
-        agent: Agent::new(kind, |model| ollama.completion(model).into())?,
-        judge_model: ollama.completion(&suite.judge.model).into(),
+        agent: Agent::new(kind, make_model, provider::failure_hint)
+            .context("setting up the agent")?,
+        judge: match judge_kind {
+            AgentKind::Model { model, .. } => Judge::Model {
+                failure: format!(
+                    "call to {} failed{}",
+                    model.label(),
+                    provider::failure_hint(&model)
+                ),
+                model: make_model(&model).context("setting up the judge")?,
+            },
+            other => Judge::Agent(
+                Agent::new(other, make_model, provider::failure_hint)
+                    .context("setting up the judge")?,
+            ),
+        },
         timeout: Duration::from_secs(args.timeout),
     };
 
-    let history = (!args.no_save).then(|| History::new(&args.history_dir, &args.suite));
+    // Local and CI runs of a split suite use different models, so comparing
+    // one with the other would report changes that are just the model.
+    let history_target = suite.targeted.then_some(target);
+    let history =
+        (!args.no_save).then(|| History::new(&args.history_dir, &args.suite, history_target));
     let previous = history.as_ref().and_then(History::latest);
     let baseline = Baseline::new(previous.as_ref());
 
@@ -42,12 +64,16 @@ pub async fn run(args: RunArgs) -> Result<bool> {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut record = RunRecord::new(suite_name, agent_label.clone(), suite.judge.model.clone());
+    let mut record = RunRecord::new(suite_name, agent_label.clone(), judge_label.clone());
+    record.target = history_target.map(|t| t.to_string());
 
+    let target_note = match history_target {
+        Some(t) => format!(" · target {t} ({why})"),
+        None => String::new(),
+    };
     println!(
-        "Running {} scenarios · agent {agent_label} · judge {} · {} at a time",
+        "Running {} scenarios{target_note} · agent {agent_label} · judge {judge_label} · {} at a time",
         suite.scenarios.len(),
-        suite.judge.model,
         args.jobs
     );
     match baseline.started_at() {

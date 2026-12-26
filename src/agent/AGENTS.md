@@ -4,7 +4,7 @@
 - Sending user messages to the agent and recording what came back: the answer and any tool calls. Not: deciding if the answer is good.
 
 ## Public API
-- `Agent::new(kind, make_model)` — built once per run. `make_model` builds a rig model from a name (Ollama today), so this module doesn't depend on a provider.
+- `Agent::new(kind, make_model, failure_hint)` — built once per run. `make_model(&ModelSpec) -> Result<DynModel>` and `failure_hint(&ModelSpec) -> String` come from the `provider` module via the runner, so this module knows no providers. Also used to build `http`/`command` judges. `${NAME}` in `http.url` is expanded here.
 - `Agent::session(&tool_results) -> Session` — one per scenario; holds the conversation.
 - `Session::send(input, timeout) -> Result<Turn>` — one user message in, one `Turn` out. The timeout covers the whole turn, including tool rounds.
 
@@ -19,6 +19,7 @@
 - HTTP: history is sent only when there are earlier turns; header values are marked sensitive and never appear in errors.
 - Command: stdin is written while stdout is read (`tokio::join!`) to avoid pipe deadlocks; `BrokenPipe` on stdin is ignored so the exit status is reported; `kill_on_drop(true)` so a timeout leaves no process behind.
 - A tool call the suite didn't declare gets `{"error": "unknown tool X"}`, as a real runtime would.
+- Model requests use `OnUnsupported::Ignore`, so a hosted model that rejects `temperature` still answers.
 
 ## Depends on / used by
 - Depends on: `suite`, `domain`. Used by: `runner`.

@@ -1,20 +1,39 @@
-//! The `agent:` section: which agent to test and how to reach it, parsed
-//! loosely from YAML (`AgentConfig`) and then into the strict `AgentKind`.
+//! The `agent:` and `judge:` sections: what to call and how to reach it,
+//! parsed loosely from YAML (`AgentConfig`) and then into the strict `AgentKind`.
 
 use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
 
-/// The agent under test. Set exactly one of `model`, `http` or `command`.
-#[derive(Debug, Deserialize)]
+use super::model_spec::{ModelSpec, Provider};
+use super::target::Target;
+
+/// The agent under test, or the judge. Set exactly one of `model`, `http`
+/// or `command`, either directly or in `local`/`ci` blocks.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentConfig {
-    /// An Ollama model, prompted directly (with `system` as its instructions).
+    /// A model, prompted directly (with `system` as its instructions).
     // RUST NOTE: `Option<T>` is either `Some(value)` or `None`; there is no null.
     // `#[serde(default)]` means a missing key becomes `None` instead of an error.
     #[serde(default)]
     pub model: Option<String>,
+    /// Where `model` runs. Defaults to Ollama.
+    #[serde(default)]
+    pub provider: Option<Provider>,
+    /// The provider's endpoint, for self-hosted servers, Azure, or a remote Ollama.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// `${NAME}` of the variable holding the API key. Defaults per provider.
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// AWS region, for Bedrock. Defaults to the AWS configuration.
+    #[serde(default)]
+    pub region: Option<String>,
+    /// Azure API version. Defaults to rig's current one.
+    #[serde(default)]
+    pub api_version: Option<String>,
     /// System prompt; only used with `model`.
     #[serde(default)]
     pub system: Option<String>,
@@ -27,6 +46,14 @@ pub struct AgentConfig {
     /// An agent run as a program: the message on stdin, the answer on stdout.
     #[serde(default)]
     pub command: Option<Vec<String>>,
+    /// Settings used on a developer's machine (see `Target`).
+    // RUST NOTE: a struct can't contain itself directly (its size would be
+    // infinite); `Box` puts the inner copy on the heap behind a pointer.
+    #[serde(default)]
+    pub local: Option<Box<AgentConfig>>,
+    /// Settings used in CI.
+    #[serde(default)]
+    pub ci: Option<Box<AgentConfig>>,
 }
 
 /// A fake tool: the model sees its name, description and parameters, and
@@ -103,7 +130,7 @@ fn default_history_field() -> String {
 #[derive(Debug, Clone)]
 pub enum AgentKind {
     Model {
-        model: String,
+        model: ModelSpec,
         system: Option<String>,
         tools: Vec<MockTool>,
     },
@@ -112,7 +139,79 @@ pub enum AgentKind {
 }
 
 impl AgentConfig {
+    pub fn has_split(&self) -> bool {
+        self.local.is_some() || self.ci.is_some()
+    }
+
+    /// These settings for `target`: the chosen block merged with the
+    /// settings outside it. A setting may be in one place, not both, so it
+    /// is always clear which value wins.
+    pub fn for_target(&self, target: Target, role: &str) -> Result<AgentConfig> {
+        if !self.has_split() {
+            return Ok(self.clone());
+        }
+        let (Some(local), Some(ci)) = (&self.local, &self.ci) else {
+            bail!("{role}: a local/ci split needs both a `local` and a `ci` block");
+        };
+        let block = match target {
+            Target::Local => local,
+            Target::Ci => ci,
+        };
+        if block.has_split() {
+            bail!("{role}.{target} cannot contain another local/ci split");
+        }
+        let mut out = AgentConfig {
+            local: None,
+            ci: None,
+            ..self.clone()
+        };
+        // RUST NOTE: a small macro repeats the same code for each field name;
+        // `stringify!` turns the field name into text for the error.
+        macro_rules! merge {
+            ($($field:ident),*) => {$(
+                if let Some(v) = &block.$field {
+                    if out.$field.is_some() {
+                        bail!("{role}: `{}` is set both outside and inside the `{target}` block", stringify!($field));
+                    }
+                    out.$field = Some(v.clone());
+                }
+            )*};
+        }
+        merge!(
+            model,
+            provider,
+            base_url,
+            api_key,
+            region,
+            api_version,
+            system,
+            http,
+            command
+        );
+        if !block.tools.is_empty() {
+            if !out.tools.is_empty() {
+                bail!("{role}: `tools` is set both outside and inside the `{target}` block");
+            }
+            out.tools = block.tools.clone();
+        }
+        Ok(out)
+    }
+
+    /// The validated agent under test.
     pub fn kind(&self) -> Result<AgentKind> {
+        self.kind_for("agent")
+    }
+
+    /// The validated judge: like an agent, but EvalForge writes its prompt
+    /// and it gets no tools.
+    pub fn judge_kind(&self) -> Result<AgentKind> {
+        if self.system.is_some() || !self.tools.is_empty() {
+            bail!("judge takes no `system` or `tools`; EvalForge writes the judge's instructions");
+        }
+        self.kind_for("judge")
+    }
+
+    fn kind_for(&self, role: &str) -> Result<AgentKind> {
         // RUST NOTE: matching on a tuple of references checks every combination
         // at once; `_` matches anything.
         match (&self.model, &self.http, &self.command) {
@@ -120,17 +219,26 @@ impl AgentConfig {
                 let mut names = HashSet::new();
                 for t in &self.tools {
                     if !names.insert(t.name.as_str()) {
-                        bail!("agent.tools has two tools named '{}'", t.name);
+                        bail!("{role}.tools has two tools named '{}'", t.name);
                     }
                 }
+                let spec = ModelSpec {
+                    provider: self.provider.unwrap_or_default(),
+                    name: model.clone(),
+                    base_url: self.base_url.clone(),
+                    api_key: self.api_key.clone(),
+                    region: self.region.clone(),
+                    api_version: self.api_version.clone(),
+                };
+                spec.validate(role)?;
                 Ok(AgentKind::Model {
-                    model: model.clone(),
+                    model: spec,
                     system: self.system.clone(),
                     tools: self.tools.clone(),
                 })
             }
             (None, Some(http), None) => {
-                self.model_only("http")?;
+                self.model_only(role, "http")?;
                 for (field, pointer) in [
                     ("output_pointer", Some(&http.output_pointer)),
                     ("tool_calls_pointer", http.tool_calls_pointer.as_ref()),
@@ -139,30 +247,45 @@ impl AgentConfig {
                         && !p.is_empty()
                         && !p.starts_with('/')
                     {
-                        bail!("agent.http.{field} must start with '/', got '{p}'");
+                        bail!("{role}.http.{field} must start with '/', got '{p}'");
                     }
                 }
                 Ok(AgentKind::Http(http.clone()))
             }
             (None, None, Some(cmd)) => {
-                self.model_only("command")?;
+                self.model_only(role, "command")?;
                 if cmd.is_empty() {
-                    bail!("agent.command is empty; give the program and its arguments as a list");
+                    bail!("{role}.command is empty; give the program and its arguments as a list");
                 }
                 Ok(AgentKind::Command(cmd.clone()))
             }
-            (None, None, None) => bail!("agent needs one of `model`, `http` or `command`"),
-            _ => bail!("agent must set only one of `model`, `http` or `command`"),
+            (None, None, None) => bail!("{role} needs one of `model`, `http` or `command`"),
+            _ => bail!("{role} must set only one of `model`, `http` or `command`"),
         }
     }
 
-    /// `system` and `tools` configure a model; other agents have their own.
-    fn model_only(&self, kind: &str) -> Result<()> {
+    /// `system`, `tools` and the model settings configure a model; other
+    /// agents have their own.
+    fn model_only(&self, role: &str, kind: &str) -> Result<()> {
         if self.system.is_some() {
-            bail!("agent.system only applies to `model` agents; a {kind} agent has its own prompt");
+            bail!(
+                "{role}.system only applies to `model` agents; a {kind} agent has its own prompt"
+            );
         }
         if !self.tools.is_empty() {
-            bail!("agent.tools only applies to `model` agents; a {kind} agent has its own tools");
+            bail!("{role}.tools only applies to `model` agents; a {kind} agent has its own tools");
+        }
+        let model_settings = [
+            ("provider", self.provider.is_some()),
+            ("base_url", self.base_url.is_some()),
+            ("api_key", self.api_key.is_some()),
+            ("region", self.region.is_some()),
+            ("api_version", self.api_version.is_some()),
+        ];
+        if let Some((field, _)) = model_settings.iter().find(|(_, set)| *set) {
+            bail!(
+                "{role}.{field} only applies with `model`; a {kind} agent is reached its own way"
+            );
         }
         Ok(())
     }
@@ -172,7 +295,7 @@ impl AgentKind {
     /// Short label for output and reports.
     pub fn label(&self) -> String {
         match self {
-            AgentKind::Model { model, .. } => model.clone(),
+            AgentKind::Model { model, .. } => model.label(),
             AgentKind::Http(h) => h.url.clone(),
             AgentKind::Command(c) => c.join(" "),
         }

@@ -19,6 +19,37 @@ pub struct Check {
     pub evidence: String,
     /// true if the answer meets this expectation.
     pub met: bool,
+    /// The second judge's verdict, when one is configured. Not part of the
+    /// schema the judge fills in; added by EvalForge afterwards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub second: Option<SecondOpinion>,
+}
+
+/// Another judge model's verdict on the same rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondOpinion {
+    pub met: bool,
+    pub evidence: String,
+}
+
+impl Check {
+    /// A decided-in-code check, or a judge check without a second opinion.
+    pub fn new(expectation: String, evidence: String, met: bool) -> Self {
+        Check {
+            expectation,
+            evidence,
+            met,
+            second: None,
+        }
+    }
+
+    /// True when a second judge looked at this rule and reached the other verdict.
+    // TODO(second judge): used once the runner calls the second judge.
+    #[allow(dead_code)]
+    pub fn disagrees(&self) -> bool {
+        self.second.as_ref().is_some_and(|s| s.met != self.met)
+    }
 }
 
 /// One user message, the tools the agent called while handling it, and its reply.

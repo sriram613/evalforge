@@ -4,11 +4,15 @@
 //! Layout (default dir `.evalforge`):
 //!   .evalforge/<suite-name>/runs/<timestamp>.json
 //!   .evalforge/<suite-name>/report.html
+//! A suite with `local`/`ci` blocks keeps each target apart, in
+//! `<suite-name>-local/` and `<suite-name>-ci/`, since they use different models.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
+
+use crate::suite::Target;
 
 /// Bump when the file format changes incompatibly.
 /// v2: `input`/`answer` replaced by `turns`, which also hold tool calls.
@@ -26,13 +30,17 @@ pub struct History {
 }
 
 impl History {
-    pub fn new(root: &Path, suite_path: &Path) -> Self {
+    pub fn new(root: &Path, suite_path: &Path, target: Option<Target>) -> Self {
         // RUST NOTE: `file_stem` is the file name without extension, as an
         // OsStr (OS strings may not be valid UTF-8), hence `to_string_lossy`.
         let name = suite_path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "suite".into());
+        let name = match target {
+            Some(t) => format!("{name}-{t}"),
+            None => name,
+        };
         History {
             dir: root.join(name),
         }
@@ -110,7 +118,9 @@ mod tests {
     #[test]
     fn saves_and_finds_latest_run() {
         let root = std::env::temp_dir().join(format!("evalforge-test-{}", std::process::id()));
-        let history = History::new(&root, Path::new("examples/demo.yaml"));
+        let history = History::new(&root, Path::new("examples/demo.yaml"), None);
+        let ci = History::new(&root, Path::new("examples/demo.yaml"), Some(Target::Ci));
+        assert!(ci.report_path().ends_with("demo-ci/report.html"));
         assert!(history.latest().is_none());
 
         let mut first = RunRecord::new("demo".into(), "a".into(), "j".into());

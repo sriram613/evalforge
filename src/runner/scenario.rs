@@ -3,17 +3,16 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use rig_core::{DynModel, operation::Completion};
 
 use crate::agent::Agent;
-use crate::grading;
+use crate::grading::{self, Judge};
 use crate::history::{ScenarioRecord, Status};
 use crate::suite::Scenario;
 
 /// Everything a scenario needs, bundled so it can be borrowed by many tasks.
 pub(super) struct Runner {
     pub(super) agent: Agent,
-    pub(super) judge_model: DynModel<Completion>,
+    pub(super) judge: Judge,
     pub(super) timeout: Duration,
 }
 
@@ -46,13 +45,9 @@ impl Runner {
             }
             if !scenario.expect.is_empty() {
                 let transcript = grading::transcript(&record.turns);
-                record.checks = grading::grade(
-                    &self.judge_model,
-                    &scenario.expect,
-                    &transcript,
-                    self.timeout,
-                )
-                .await?;
+                record.checks =
+                    grading::grade(&self.judge, &scenario.expect, &transcript, self.timeout)
+                        .await?;
             }
             record
                 .checks

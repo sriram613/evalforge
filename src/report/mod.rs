@@ -89,11 +89,11 @@ mod tests {
                 answer: answer.into(),
             }],
             status,
-            checks: vec![Check {
-                expectation: "rule".into(),
-                evidence: "ev".into(),
-                met: status == Status::Pass,
-            }],
+            checks: vec![Check::new(
+                "rule".into(),
+                "ev".into(),
+                status == Status::Pass,
+            )],
             error: None,
             seconds: 1.0,
         }

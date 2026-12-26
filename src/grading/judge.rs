@@ -1,23 +1,39 @@
-//! The judge: a model that checks an answer against each plain-English
-//! expectation, one by one, and must reply in a fixed JSON shape.
+//! The judge: checks an answer against each plain-English expectation, one
+//! by one, and must reply in a fixed JSON shape. Usually a model (any
+//! provider); can also be an HTTP endpoint or program that replies with JSON.
 //!
 //! Design rule: the model only makes per-expectation yes/no calls with
 //! evidence. Pass/fail and the score are computed in code. Early
 //! versions let the model report `pass` and `score` itself, and it returned
 //! contradictions ("pass: true, score 0/10") and out-of-range scores (100/10).
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use rig_core::{
     DynModel,
-    completion::{CompletionRequest, Reasoning},
+    completion::{CompletionRequest, OnUnsupported, Reasoning},
     operation::Completion,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::agent::Agent;
 use crate::domain::{Check, Turn};
+
+/// Who grades.
+pub enum Judge {
+    Model {
+        model: DynModel<Completion>,
+        /// Prefix for a failed call's error, naming the model and a likely fix.
+        failure: String,
+    },
+    /// An HTTP endpoint or program, reached like an agent: it receives the
+    /// whole judge prompt (instructions and JSON shape included) as one
+    /// message and must answer with the JSON.
+    Agent(Agent),
+}
 
 /// The exact JSON shape the judge must return.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -62,9 +78,9 @@ Tool calls are shown in [brackets]; tool results are facts the assistant could s
     out
 }
 
-/// One check per expectation, decided by the judge model.
+/// One check per expectation, decided by the judge.
 pub async fn grade(
-    model: &DynModel<Completion>,
+    judge: &Judge,
     expectations: &[String],
     transcript: &str,
     timeout: Duration,
@@ -82,20 +98,36 @@ pub async fn grade(
 
     let mut last_error = None;
     for _ in 0..ATTEMPTS {
-        let request = CompletionRequest::new(prompt.clone())
-            .preamble(JUDGE_SYSTEM)
-            .temperature(0.0)
-            // Thinking models (like mimo-v2.6) can loop forever in their reasoning
-            // at temperature 0: in testing the judge hung until killed, and a plain
-            // "say hi" took 57s then failed. With reasoning off it answers in ~0.2s.
-            .reasoning(Reasoning::Off)
-            .max_tokens(1024)
-            .output_schema(schemars::schema_for!(JudgeReply));
-        let raw = tokio::time::timeout(timeout, model.call(request))
-            .await
-            .with_context(|| format!("judge did not answer within {}s", timeout.as_secs()))?
-            .context("judge call failed")?
-            .text();
+        let raw = match judge {
+            Judge::Model { model, failure } => {
+                let request = CompletionRequest::new(prompt.clone())
+                    .preamble(JUDGE_SYSTEM)
+                    .temperature(0.0)
+                    // Thinking models (like mimo-v2.6) can loop forever in their reasoning
+                    // at temperature 0: in testing the judge hung until killed, and a plain
+                    // "say hi" took 57s then failed. With reasoning off it answers in ~0.2s.
+                    .reasoning(Reasoning::Off)
+                    .max_tokens(1024)
+                    .output_schema(schemars::schema_for!(JudgeReply))
+                    // A hosted model that can't turn reasoning off, or rejects a
+                    // temperature, still judges; the setting is skipped.
+                    .on_unsupported(OnUnsupported::Ignore);
+                tokio::time::timeout(timeout, model.call(request))
+                    .await
+                    .with_context(|| format!("judge did not answer within {}s", timeout.as_secs()))?
+                    .with_context(|| format!("judge {failure}"))?
+                    .text()
+            }
+            Judge::Agent(agent) => {
+                let none = BTreeMap::new();
+                agent
+                    .session(&none)
+                    .send(&text_prompt(&prompt), timeout)
+                    .await
+                    .context("judge call failed")?
+                    .answer
+            }
+        };
         match parse_checks(&raw, expectations.len()) {
             Ok(checks) => return Ok(checks),
             Err(e) => last_error = Some(e),
@@ -106,10 +138,25 @@ pub async fn grade(
         .context(format!("judge reply invalid after {ATTEMPTS} attempts"))
 }
 
+/// The whole prompt as one message, for judges with no system prompt or
+/// structured output: instructions, the JSON shape, then the task.
+fn text_prompt(prompt: &str) -> String {
+    let schema = serde_json::to_string(&schemars::schema_for!(JudgeReply)).unwrap_or_default();
+    format!(
+        "{JUDGE_SYSTEM}\n\nReply with one JSON object matching this JSON Schema, and nothing else:\n{schema}\n\n{prompt}"
+    )
+}
+
 /// Parse and sanity-check the judge's reply. Separate from `grade` so it can be
 /// unit-tested without a model.
 fn parse_checks(raw: &str, expected_checks: usize) -> Result<Vec<Check>> {
+    // Models without structured output often wrap the JSON in a ```json
+    // fence or a sentence; fall back to the outermost {...}.
     let reply: JudgeReply = serde_json::from_str(raw)
+        .or_else(|e| match (raw.find('{'), raw.rfind('}')) {
+            (Some(start), Some(end)) if start < end => serde_json::from_str(&raw[start..=end]),
+            _ => Err(e),
+        })
         .with_context(|| format!("judge did not return valid JSON:\n{raw}"))?;
     // Never trust model output blindly, even when it matches the schema.
     ensure!(
@@ -147,6 +194,18 @@ mod tests {
     fn rejects_truncated_json() {
         // Seen in testing: the reply stopped mid-object.
         assert!(parse_checks(r#"{"checks": [{"expectation": "a", "evid"#, 1).is_err());
+    }
+
+    #[test]
+    fn accepts_json_wrapped_in_a_fence() {
+        let wrapped = format!("Here you go:\n```json\n{TWO_MET}\n```");
+        assert_eq!(parse_checks(&wrapped, 2).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn text_prompt_carries_instructions_and_schema() {
+        let p = text_prompt("TASK");
+        assert!(p.starts_with(JUDGE_SYSTEM) && p.contains("\"evidence\"") && p.ends_with("TASK"));
     }
 
     #[test]

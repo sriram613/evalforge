@@ -17,7 +17,7 @@ pub(super) fn client(
     use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
     let mut headers = HeaderMap::new();
     for (name, raw) in &config.headers {
-        let value = expand_env(raw, &env)?;
+        let value = expand_env(raw, &env).with_context(|| format!("in header '{name}'"))?;
         let name = HeaderName::from_bytes(name.as_bytes())
             .with_context(|| format!("invalid header name '{name}'"))?;
         // The error deliberately omits the value: it may hold a secret.
@@ -235,7 +235,7 @@ mod tests {
             tool_calls_pointer: None,
             headers: [("Authorization".to_string(), "Bearer ${NOPE}".to_string())].into(),
         };
-        let err = client(&config, |_| None).unwrap_err().to_string();
+        let err = format!("{:#}", client(&config, |_| None).unwrap_err());
         assert!(err.contains("NOPE"), "{err}");
     }
 }

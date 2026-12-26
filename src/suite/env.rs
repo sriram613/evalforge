@@ -1,5 +1,5 @@
-//! `${NAME}` expansion for header values, so secrets come from the
-//! environment instead of the suite file.
+//! `${NAME}` expansion for header values, API keys and URLs, so secrets
+//! come from the environment instead of the suite file.
 
 use anyhow::{Result, bail};
 
@@ -14,12 +14,12 @@ pub fn expand_env(value: &str, lookup: &impl Fn(&str) -> Option<String>) -> Resu
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
         let Some(end) = after.find('}') else {
-            bail!("unclosed `${{` in header value");
+            bail!("unclosed `${{`");
         };
         let name = &after[..end];
         match lookup(name) {
             Some(v) => out.push_str(&v),
-            None => bail!("environment variable {name} is not set (used in agent.http.headers)"),
+            None => bail!("environment variable {name} is not set"),
         }
         rest = &after[end + 1..];
     }

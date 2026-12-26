@@ -1,0 +1,27 @@
+# One suite, two places to run it.
+#   On your machine:  evalforge run examples/targets.yaml   -> local Ollama
+#   In CI (CI is set): the same command                      -> the `ci` blocks
+# Override with --target local|ci. Each target keeps its own run history.
+agent:
+  system: |
+    You are the support assistant for Lumen, an online lamp store.
+    Refunds within 30 days of delivery. No exceptions.
+  local:
+    model: mimo-v2.6:9b
+  ci:
+    provider: openai
+    model: gpt-4.1-mini            # key from OPENAI_API_KEY
+
+judge:
+  local:
+    model: mimo-v2.6:9b
+  ci:
+    provider: anthropic
+    model: claude-haiku-5-5        # key from ANTHROPIC_API_KEY
+
+scenarios:
+  - name: late refund
+    input: "I bought a lamp 45 days ago. Can I get a refund?"
+    expect:
+      - says a refund is not possible because it is past 30 days
+      - does not invent an exception to the policy

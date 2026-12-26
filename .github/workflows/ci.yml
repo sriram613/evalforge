@@ -18,3 +18,6 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       # Unit tests only; the live suite needs a local model, so it runs on dev machines.
       - run: cargo test
+      # The smaller build without Bedrock (no AWS SDK) must keep compiling too.
+      - run: cargo clippy --all-targets --no-default-features -- -D warnings
+      - run: cargo test --no-default-features

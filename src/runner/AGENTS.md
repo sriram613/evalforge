@@ -1,10 +1,10 @@
 # runner — the `run` command
 
 ## Owns
-- Orchestration: load suite → build agent and judge → run scenarios with bounded concurrency → print rows as results arrive → summary → save history and report. And all terminal output.
+- Orchestration: detect target → load suite → build agent and judge (via `provider::build`) → run scenarios with bounded concurrency → print rows as results arrive → summary → save history and report. And all terminal output.
 
 ## Public API
-- `run(RunArgs) -> Result<bool>` — `Ok(true)` when every scenario passed; `Err` only for setup errors (bad suite, missing env var, unwritable history).
+- `run(RunArgs) -> Result<bool>` — `Ok(true)` when every scenario passed; `Err` only for setup errors (bad suite, missing API key or env var, unwritable history).
 
 ## Files
 - `mod.rs` — `run`: wiring, `buffered(jobs)` stream, regression tally, history and report writing.
@@ -16,13 +16,14 @@
 - One scenario's error never stops the others. On error, completed turns are kept and checks are cleared (no half verdict).
 - Status: `Pass` iff every check (judge + tool) is met. The judge is skipped when a scenario has no `expect` rules.
 - Exit codes are set in `main.rs` from this result: 0 pass, 1 any fail/error, 2 setup error.
+- The header shows `target X (why)` only for suites with `local`/`ci` blocks; those runs are saved per target.
 
 ## Depends on / used by
-- Depends on: `cli`, `suite`, `agent`, `grading`, `history`, `report`. Used by: `main`.
+- Depends on: `cli`, `suite`, `provider`, `agent`, `grading`, `history`, `report`. Used by: `main`.
 
 ## Change recipes
 - New CLI flag: add to `cli::RunArgs` (doc comment = `--help` text), use it here, document it in README "Usage".
 - New output detail: `output.rs` only; keep the one-line row readable without `-v`.
 
 ## Tests
-- No unit tests yet (orchestration and printing). Verify with a live run of `examples/order-bot.yaml -v` and the command/HTTP examples.
+- No unit tests yet (orchestration and printing). Verify with a live run of `examples/order-bot.yaml -v`, the command/HTTP examples, and `examples/targets.yaml` with and without `CI=1`.

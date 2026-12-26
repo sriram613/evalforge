@@ -1,11 +1,11 @@
-//! A model agent: prompt an Ollama model, answer its tool calls from the
+//! A model agent: prompt a model (any provider), answer its tool calls from the
 //! suite's mock tools, and loop until it replies in text.
 
 use anyhow::{Context, Result, bail};
 use rig_core::{
     DynModel,
     completion::{
-        CompletionRequest, Message, ToolDefinition,
+        CompletionRequest, Message, OnUnsupported, ToolDefinition,
         message::{ToolCall, ToolResultContent},
     },
     operation::Completion,
@@ -21,6 +21,7 @@ const MAX_TOOL_ROUNDS: usize = 8;
 /// in text. `messages` is the conversation so far and is extended in place.
 pub(super) async fn ask(
     model: &DynModel<Completion>,
+    failure: &str,
     system: Option<&str>,
     definitions: &[ToolDefinition],
     messages: &mut Vec<Message>,
@@ -35,7 +36,9 @@ pub(super) async fn ask(
         let mut request = CompletionRequest::new(prompt.clone())
             .messages(earlier.iter().cloned())
             .temperature(0.7)
-            .max_tokens(1024);
+            .max_tokens(1024)
+            // Some hosted models reject a temperature; skip it rather than fail.
+            .on_unsupported(OnUnsupported::Ignore);
         // RUST NOTE: `if let Some(x) = ...` runs the block only when there is a value.
         if let Some(system) = system {
             request = request.preamble(system);
@@ -46,7 +49,7 @@ pub(super) async fn ask(
         let response = model
             .call(request)
             .await
-            .context("agent call failed — is Ollama running? (`brew services start ollama`)")?;
+            .with_context(|| failure.to_string())?;
 
         let calls: Vec<ToolCall> = response.tool_calls().cloned().collect();
         if let Some(reply) = response.message() {

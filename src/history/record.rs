@@ -14,6 +14,10 @@ pub struct RunRecord {
     pub started_at: String,
     pub agent: String,
     pub judge: String,
+    /// "local" or "ci" when the suite has `local`/`ci` blocks. Added after
+    /// format v2 shipped; optional so older v2 files still load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
     pub seconds: f64,
     pub scenarios: Vec<ScenarioRecord>,
 }
@@ -47,6 +51,7 @@ impl RunRecord {
             started_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
             agent,
             judge,
+            target: None,
             seconds: 0.0,
             scenarios: Vec::new(),
         }

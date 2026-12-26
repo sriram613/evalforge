@@ -9,11 +9,15 @@ use serde::Deserialize;
 
 mod agent_config;
 mod env;
+mod model_spec;
 mod scenario;
+mod target;
 
 pub use agent_config::{AgentConfig, AgentKind, HttpAgent, MockTool, result_text};
 pub use env::expand_env;
+pub use model_spec::{ModelSpec, Provider};
 pub use scenario::{Scenario, ToolExpectation};
+pub use target::Target;
 
 // RUST NOTE: `pub` makes a type or field visible outside this module (file).
 // Without it, main.rs could not read `suite.scenarios`.
@@ -22,66 +26,87 @@ pub use scenario::{Scenario, ToolExpectation};
 #[serde(deny_unknown_fields)]
 pub struct Suite {
     pub agent: AgentConfig,
-    pub judge: JudgeConfig,
+    /// Same shape as `agent`: a model (any provider), an HTTP endpoint or a
+    /// program. Model judges get structured output; the others must reply
+    /// with the JSON described in their prompt.
+    pub judge: AgentConfig,
     // RUST NOTE: `Vec<T>` is a growable list, like a Python list but of one type.
     pub scenarios: Vec<Scenario>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct JudgeConfig {
-    pub model: String,
+    /// True when the file has `local`/`ci` blocks, so the two targets may use
+    /// different models and need separate history.
+    // RUST NOTE: `skip` means serde never reads this from YAML; it gets its
+    // Default (false) and is set after parsing.
+    #[serde(skip)]
+    pub targeted: bool,
 }
 
 impl Suite {
-    /// Read and validate a suite file.
+    /// Read and validate a suite file for `target`.
     // RUST NOTE: `impl AsRef<Path>` accepts a &str, String or PathBuf, anything
     // that can be viewed as a path. Functions without `self` are called as
     // `Suite::load(...)`, similar to a static method.
-    pub fn load(path: impl AsRef<Path>) -> Result<Suite> {
+    pub fn load(path: impl AsRef<Path>, target: Target) -> Result<Suite> {
         let path = path.as_ref();
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read suite file {}", path.display()))?;
-        let suite: Suite = serde_saphyr::from_str(&text)
-            .with_context(|| format!("invalid suite file {}", path.display()))?;
-        suite.validate()?;
-        Ok(suite)
+        Suite::parse(&text, target)
+            .with_context(|| format!("invalid suite file {}", path.display()))
     }
 
-    fn validate(&self) -> Result<()> {
-        let kind = self.agent.kind()?;
-        if self.scenarios.is_empty() {
-            bail!("suite has no scenarios");
+    /// Parse YAML text. When the file has `local`/`ci` blocks, the other
+    /// target is validated too, so a mistake in the `ci` block fails on a
+    /// developer's machine instead of first showing up in CI.
+    pub fn parse(text: &str, target: Target) -> Result<Suite> {
+        let mut suite: Suite = serde_saphyr::from_str(text)?;
+        suite.targeted = suite.agent.has_split() || suite.judge.has_split();
+        if suite.targeted {
+            let other = target.other();
+            let agent = suite.agent.for_target(other, "agent");
+            let judge = suite.judge.for_target(other, "judge");
+            validate(&agent?, &judge?, &suite.scenarios)
+                .with_context(|| format!("in the `{other}` settings"))?;
         }
-        let mut seen = HashSet::new();
-        // RUST NOTE: `.iter()` borrows each item without moving it out of the Vec.
-        for s in self.scenarios.iter() {
-            // Names identify scenarios across runs, so duplicates would make
-            // regression tracking ambiguous.
-            if !seen.insert(s.name.as_str()) {
-                bail!("duplicate scenario name '{}'", s.name);
-            }
-            // RUST NOTE: a closure that captures `s`, used to prefix errors.
-            let fail = |msg: String| anyhow::anyhow!("scenario '{}': {msg}", s.name);
-            match (&s.input, &s.conversation) {
-                (Some(_), Some(_)) => {
-                    return Err(fail("set `input` or `conversation`, not both".into()));
-                }
-                (None, None) => return Err(fail("needs `input` or `conversation`".into())),
-                (None, Some(c)) if c.is_empty() => {
-                    return Err(fail("`conversation` is empty".into()));
-                }
-                _ => {}
-            }
-            if s.expect.is_empty() && s.expect_tools.is_empty() && s.forbid_tools.is_empty() {
-                return Err(fail("has no `expect` rules or tool checks".into()));
-            }
-            if s.has_tool_checks() {
-                validate_tool_checks(&kind, s).map_err(|e| fail(e.to_string()))?;
-            }
-        }
-        Ok(())
+        suite.agent = suite.agent.for_target(target, "agent")?;
+        suite.judge = suite.judge.for_target(target, "judge")?;
+        validate(&suite.agent, &suite.judge, &suite.scenarios)?;
+        Ok(suite)
     }
+}
+
+fn validate(agent: &AgentConfig, judge: &AgentConfig, scenarios: &[Scenario]) -> Result<()> {
+    let kind = agent.kind()?;
+    judge.judge_kind()?;
+    if scenarios.is_empty() {
+        bail!("suite has no scenarios");
+    }
+    let mut seen = HashSet::new();
+    // RUST NOTE: `.iter()` borrows each item without moving it out of the Vec.
+    for s in scenarios.iter() {
+        // Names identify scenarios across runs, so duplicates would make
+        // regression tracking ambiguous.
+        if !seen.insert(s.name.as_str()) {
+            bail!("duplicate scenario name '{}'", s.name);
+        }
+        // RUST NOTE: a closure that captures `s`, used to prefix errors.
+        let fail = |msg: String| anyhow::anyhow!("scenario '{}': {msg}", s.name);
+        match (&s.input, &s.conversation) {
+            (Some(_), Some(_)) => {
+                return Err(fail("set `input` or `conversation`, not both".into()));
+            }
+            (None, None) => return Err(fail("needs `input` or `conversation`".into())),
+            (None, Some(c)) if c.is_empty() => {
+                return Err(fail("`conversation` is empty".into()));
+            }
+            _ => {}
+        }
+        if s.expect.is_empty() && s.expect_tools.is_empty() && s.forbid_tools.is_empty() {
+            return Err(fail("has no `expect` rules or tool checks".into()));
+        }
+        if s.has_tool_checks() {
+            validate_tool_checks(&kind, s).map_err(|e| fail(e.to_string()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Tool checks need an agent whose tool calls EvalForge can see, and for
@@ -127,9 +152,7 @@ mod tests {
     use super::*;
 
     fn parse(yaml: &str) -> Result<Suite> {
-        let suite: Suite = serde_saphyr::from_str(yaml)?;
-        suite.validate()?;
-        Ok(suite)
+        Suite::parse(yaml, Target::Local)
     }
 
     const SCENARIO: &str = "
@@ -171,7 +194,8 @@ judge: { model: m }
             "agent: {{ model: m }}{}",
             SCENARIO.replace("expect:", "expects:")
         );
-        assert!(parse(&yaml).is_err());
+        let err = parse(&yaml).unwrap_err().to_string();
+        assert!(err.contains("expects"), "{err}");
     }
 
     #[test]
@@ -216,6 +240,107 @@ judge: { model: m }
         ] {
             assert!(parse(&format!("{agent}{SCENARIO}")).is_err(), "{agent}");
         }
+    }
+
+    #[test]
+    fn local_and_ci_pick_different_models() {
+        let yaml = "
+agent:
+  system: be nice
+  local: { model: small }
+  ci:
+    provider: openai
+    model: big
+    api_key: ${KEY}
+judge:
+  local: { model: small }
+  ci: { http: { url: 'https://judge.example/grade' } }
+scenarios:
+  - name: s
+    input: hi
+    expect: [x]
+";
+        let local = Suite::parse(yaml, Target::Local).unwrap();
+        assert!(local.targeted);
+        assert_eq!(local.agent.kind().unwrap().label(), "small");
+        let ci = Suite::parse(yaml, Target::Ci).unwrap();
+        assert_eq!(ci.agent.kind().unwrap().label(), "openai/big");
+        assert!(matches!(ci.judge.judge_kind().unwrap(), AgentKind::Http(_)));
+        assert!(
+            !parse(&format!("agent: {{ model: m }}{SCENARIO}"))
+                .unwrap()
+                .targeted
+        );
+
+        for (bad, want) in [
+            // A typo anywhere fails at parse time, whichever target runs.
+            (
+                yaml.replace("provider: openai", "provider: opneai"),
+                "opneai",
+            ),
+            // A mistake in the block not being run still fails locally.
+            (
+                yaml.replace("provider: openai", "provider: openai-compatible"),
+                "in the `ci` settings: agent: provider openai-compatible needs base_url",
+            ),
+            (
+                yaml.replace("  local: { model: small }\n  ci:", "  ci:"),
+                "both a `local` and a `ci`",
+            ),
+            (
+                yaml.replace("system: be nice", "model: x"),
+                "both outside and inside",
+            ),
+        ] {
+            let err = format!("{:#}", Suite::parse(&bad, Target::Local).unwrap_err());
+            assert!(err.contains(want), "{want}: {err}");
+        }
+    }
+
+    #[test]
+    fn yaml_scalars_stay_text() {
+        // `yes` and `no` are booleans in old YAML; rules and inputs must stay text.
+        let yaml = format!(
+            "agent: {{ model: m }}{}",
+            SCENARIO
+                .replace("input: hi", "input: yes")
+                .replace("[x]", "[no]")
+        );
+        let suite = parse(&yaml).unwrap();
+        assert_eq!(suite.scenarios[0].messages(), ["yes"]);
+        assert_eq!(suite.scenarios[0].expect, ["no"]);
+    }
+
+    #[test]
+    fn judge_can_be_any_kind_but_takes_no_prompt_or_tools() {
+        for judge in [
+            "judge: { provider: anthropic, model: claude }",
+            "judge: { command: [python3, judge.py] }",
+            "judge: { http: { url: u } }",
+        ] {
+            let yaml = format!(
+                "agent: {{ model: m }}{}",
+                SCENARIO.replace("judge: { model: m }", judge)
+            );
+            parse(&yaml).unwrap_or_else(|e| panic!("{judge}: {e:#}"));
+        }
+        let yaml = format!(
+            "agent: {{ model: m }}{}",
+            SCENARIO.replace(
+                "judge: { model: m }",
+                "judge: { model: m, system: be kind }"
+            )
+        );
+        assert!(format!("{:#}", parse(&yaml).unwrap_err()).contains("judge takes no"));
+    }
+
+    #[test]
+    fn model_settings_only_with_model() {
+        let yaml = format!("agent: {{ http: {{ url: u }}, provider: openai }}{SCENARIO}");
+        assert!(
+            format!("{:#}", parse(&yaml).unwrap_err())
+                .contains("agent.provider only applies with `model`")
+        );
     }
 
     #[test]

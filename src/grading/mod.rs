@@ -7,5 +7,5 @@
 mod judge;
 mod tools;
 
-pub use judge::{grade, transcript};
+pub use judge::{Judge, grade, transcript};
 pub use tools::tool_checks;

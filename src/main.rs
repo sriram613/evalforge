@@ -12,6 +12,7 @@ mod cli;
 mod domain;
 mod grading;
 mod history;
+mod provider;
 mod report;
 mod runner;
 mod suite;

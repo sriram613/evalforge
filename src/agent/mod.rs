@@ -18,7 +18,7 @@ use rig_core::{
 use serde_json::{Value, json};
 
 use crate::domain::Turn;
-use crate::suite::{AgentKind, HttpAgent, MockTool, result_text};
+use crate::suite::{AgentKind, HttpAgent, MockTool, ModelSpec, expand_env, result_text};
 
 /// A ready-to-call agent. Built once per run and shared by all scenarios.
 pub enum Agent {
@@ -28,6 +28,8 @@ pub enum Agent {
         tools: Vec<MockTool>,
         /// The same tools in the form rig sends to the model, built once.
         definitions: Vec<ToolDefinition>,
+        /// Prefix for a failed call's error, naming the model and a likely fix.
+        failure: String,
     },
     Http {
         client: reqwest::Client,
@@ -38,10 +40,12 @@ pub enum Agent {
 
 impl Agent {
     // RUST NOTE: the closure parameter lets the caller decide how to build a
-    // model (Ollama today, other providers later) without this module knowing.
+    // model (see the `provider` module) without this module knowing providers.
+    // `failure_hint` likewise comes from the caller.
     pub fn new(
         kind: AgentKind,
-        make_model: impl Fn(&str) -> DynModel<Completion>,
+        make_model: impl Fn(&ModelSpec) -> Result<DynModel<Completion>>,
+        failure_hint: impl Fn(&ModelSpec) -> String,
     ) -> Result<Agent> {
         Ok(match kind {
             AgentKind::Model {
@@ -64,16 +68,22 @@ impl Agent {
                     })
                     .collect::<Result<Vec<_>>>()?;
                 Agent::Model {
-                    model: make_model(&model),
+                    failure: format!("call to {} failed{}", model.label(), failure_hint(&model)),
+                    model: make_model(&model)?,
                     system,
                     tools,
                     definitions,
                 }
             }
-            AgentKind::Http(config) => Agent::Http {
-                client: http::client(&config, |name| std::env::var(name).ok())?,
-                config,
-            },
+            AgentKind::Http(mut config) => {
+                let env = |name: &str| std::env::var(name).ok();
+                // `${NAME}` in the URL lets CI point at a staging endpoint.
+                config.url = expand_env(&config.url, &env).context("in http.url")?;
+                Agent::Http {
+                    client: http::client(&config, env)?,
+                    config,
+                }
+            }
             AgentKind::Command(argv) => Agent::Command(argv),
         })
     }
@@ -122,6 +132,7 @@ impl Session<'_> {
                 system,
                 tools,
                 definitions,
+                failure,
             } => {
                 let mock = |name: &str| {
                     self.tool_results
@@ -131,6 +142,7 @@ impl Session<'_> {
                 };
                 model::ask(
                     model,
+                    failure,
                     system.as_deref(),
                     definitions,
                     &mut self.messages,
