@@ -40,6 +40,10 @@ suite, domain → (nothing internal)
 
 A new `use crate::x` that points up this graph is a design smell: move the shared type down (usually into `domain`).
 
+## Releasing
+
+Bump `version` in `Cargo.toml`, commit, push, then push a matching tag (`git tag -a v0.2.0 -m "..." && git push origin v0.2.0`). `.github/workflows/release.yml` publishes to crates.io with **trusted publishing** (no stored token; crates.io requires it for new versions, and only `v*` tags may use the `release` environment), creates the GitHub Release, and attaches binaries for 5 platforms as each build finishes. A build stuck in GitHub's macOS queue can be re-run alone. Running the workflow by hand builds without publishing.
+
 ## Conventions
 
 - Follow the `rust-code-standards` skill (modules, SOLID, errors, tests, gates).
