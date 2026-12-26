@@ -6,6 +6,9 @@ rust-version = "1.97.1"
 description = "Unit tests for AI agents: plain-English rules, a judge model checks each one with evidence."
 license = "MIT"
 repository = "https://github.com/sriram613/evalforge"
+readme = "README.md"
+# Screenshots and CI config are for GitHub; the crate only needs source and examples.
+exclude = ["docs/", ".github/", "CLAUDE.md"]
 keywords = ["llm", "evaluation", "agents", "testing", "ollama"]
 categories = ["command-line-utilities", "development-tools::testing"]
 
@@ -25,3 +28,8 @@ tokio = { version = "1.55.0", features = ["full"] }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.192"
+
+[profile.release]
+# Smaller download: drop debug symbols, optimise across crates.
+strip = true
+lto = "thin"
