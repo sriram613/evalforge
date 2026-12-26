@@ -30,7 +30,7 @@ Unit tests need no network or model. Live runs need Ollama (`brew services start
 
 ## Website
 
-`site/` is the project website (plain HTML/CSS/JS, no build), deployed to https://sriram613.github.io/evalforge/ by `.github/workflows/site.yml` on every push to `main` that touches it. Its examples are real EvalForge output; keep them true when behaviour changes. Excluded from the crate.
+`site/` is the project website (plain HTML/CSS/JS, no build), deployed to https://sriram613.github.io/evalforge/ by `.github/workflows/site.yml` on every push to `main` that touches it. Its examples are real EvalForge output; keep them true when behaviour changes. Excluded from the crate. The link-preview image `site/og.png` (1200×630, also uploaded as the GitHub repo social preview) is a screenshot of `docs/og.html`; re-render it if the tagline changes.
 
 ## Dependency direction (keep it a DAG)
 

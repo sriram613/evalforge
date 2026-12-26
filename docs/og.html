@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- Source for site/og.png (1200x630 social preview). Render with a headless
+     browser at 1200x630 and screenshot; see AGENTS.md "Website". -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(700px 420px at 100% 0%, rgba(255,106,26,.30), transparent 65%),
+      radial-gradient(600px 380px at 0% 100%, rgba(255,179,71,.12), transparent 65%),
+      #0c0a09;
+    color: #f5efe8; font-family: "Geist", sans-serif;
+    padding: 64px 72px; position: relative;
+  }
+  body::after {
+    content: ""; position: absolute; inset: 0; opacity: .55;
+    background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse at 30% 40%, #000 20%, transparent 75%);
+  }
+  .brand { display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 30px; letter-spacing: -.01em; }
+  .brand svg { width: 44px; height: 44px; fill: #ff6a1a; filter: drop-shadow(0 0 16px rgba(255,106,26,.6)); }
+  .ver { margin-left: 8px; font: 500 18px "Geist Mono", monospace; color: #b3aaa1; border: 1px solid #3a312b; padding: 4px 12px; border-radius: 999px; }
+  h1 { font-size: 92px; line-height: .98; letter-spacing: -.045em; margin-top: 54px; font-weight: 700; }
+  h1 em { font-family: "Instrument Serif", serif; font-weight: 400; font-size: 1.1em; letter-spacing: -.02em;
+    background: linear-gradient(100deg, #ff6a1a 10%, #ffb347 90%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { margin-top: 26px; font-size: 27px; color: #b3aaa1; max-width: 640px; line-height: 1.35; }
+  .term {
+    position: absolute; right: 64px; bottom: 64px; width: 410px; z-index: 1;
+    background: linear-gradient(180deg, #17120f, #0d0b0a); border: 1px solid #4a3a2f; border-radius: 16px;
+    box-shadow: 0 30px 90px -30px rgba(255,106,26,.6);
+    font: 17px/1.8 "Geist Mono", monospace; padding: 20px 22px; color: #e7ded6;
+  }
+  .ok { color: #5ee08f; } .bad { color: #ff7a6b; } .dim { color: #8a8079; }
+  .reg { color: #160803; background: #ff7a6b; padding: 0 6px; border-radius: 4px; font-weight: 500; }
+  .chips { position: absolute; left: 72px; bottom: 64px; display: flex; gap: 10px; z-index: 1; }
+  .chips span { font: 500 17px "Geist Mono", monospace; color: #e7ded6; border: 1px solid #3a312b; background: rgba(255,255,255,.04); padding: 7px 14px; border-radius: 999px; }
+  .brand, h1, .sub { position: relative; z-index: 1; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <svg viewBox="0 0 32 32"><path d="M5 11h22l-3.5 6H19v5h4v4H9v-4h4v-5H8.5z"/></svg>
+    EvalForge <span class="ver">v0.1</span>
+  </div>
+  <h1>Unit tests for<br><em>AI agents.</em></h1>
+  <p class="sub">Plain-English rules. Evidence for every verdict.<br>CI fails when quality drops.</p>
+  <div class="chips"><span>Rust</span><span>Ollama</span><span>open source</span></div>
+  <div class="term">
+    <div><span class="ok">✅</span> shipping cost &nbsp;2/2</div>
+    <div><span class="bad">❌</span> off-hours &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;0/2 <span class="reg">⬇ REGRESSED</span></div>
+    <div class="dim">exit code <span class="bad">1</span> → build blocked</div>
+  </div>
+</body>
+</html>
