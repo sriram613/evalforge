@@ -232,18 +232,6 @@
   <p class="fine">Pick EvalForge when you want plain-English unit tests in CI with nothing to install. Pick <a href="https://github.com/promptfoo/promptfoo">promptfoo</a> or <a href="https://github.com/confident-ai/deepeval">DeepEval</a> when you need their breadth.</p>
 </section>
 
-<!-- ============================== LESSONS ============================== -->
-<section class="section">
-  <p class="kicker">06 — Design notes</p>
-  <h2>Every rule came from <em>a failure.</em></h2>
-  <div class="lessons">
-    <article><h3>The model doesn't keep score</h3><p>An early judge returned <code>score: 100</code> on a 0–10 scale, then <code>pass: true</code> with <code>score: 0</code>. Now it only answers yes/no per rule.</p></article>
-    <article><h3>Evidence before decision</h3><p>The JSON schema puts <code>evidence</code> before <code>met</code>, so the model commits to what the answer says first. A unit test guards the order.</p></article>
-    <article><h3>Thinking off for the judge</h3><p>A reasoning model at temperature 0 looped until killed. With reasoning disabled, a prompt that hung for 57s answers in about 0.2s.</p></article>
-    <article><h3>A typo must not pass</h3><p>Unknown YAML keys are errors, and every tool named in a test must be declared. Otherwise <code>forbid_tools: [issue_refnud]</code> passes forever.</p></article>
-  </div>
-</section>
-
 <!-- ============================== CTA ============================== -->
 <section class="cta">
   <h2>Stop shipping prompts <em>on vibes.</em></h2>

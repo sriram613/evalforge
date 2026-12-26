@@ -97,7 +97,7 @@
   show("r2"); // start on the interesting one: the missed rule
 
   /* ---------- cursor glow on cards ---------- */
-  document.querySelectorAll(".step, .kind, .lessons article").forEach((el) => {
+  document.querySelectorAll(".step, .kind").forEach((el) => {
     el.classList.add("glow");
     el.addEventListener("pointermove", (e) => {
       const r = el.getBoundingClientRect();
