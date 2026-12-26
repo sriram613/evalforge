@@ -166,18 +166,25 @@ async fn ask_command(argv: &[String], input: &str) -> Result<String> {
         .with_context(|| format!("cannot start agent command `{}`", argv.join(" ")))?;
 
     // RUST NOTE: `take()` moves the stdin handle out of the child, so we own it
-    // and can close it (by dropping it) to signal end of input.
+    // and can close it to signal end of input.
     let mut stdin = child.stdin.take().context("agent stdin unavailable")?;
-    stdin
-        .write_all(input.as_bytes())
-        .await
-        .context("cannot write to agent stdin")?;
-    drop(stdin);
-
-    let output = child
-        .wait_with_output()
-        .await
-        .context("agent command failed")?;
+    let write = async move {
+        // RUST NOTE: an `async move` block is a future that owns `stdin`;
+        // when it finishes, `stdin` is dropped, which closes the pipe.
+        match stdin.write_all(input.as_bytes()).await {
+            // A program may exit without reading its input. That's its
+            // business: report its exit status below, not a "broken pipe".
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e),
+            _ => Ok(()),
+        }
+    };
+    // Write and read at the same time. Doing them one after the other can
+    // deadlock on large messages: we block writing stdin while the program
+    // blocks writing stdout that nobody is reading yet.
+    // RUST NOTE: `tokio::join!` polls both futures concurrently and waits for both.
+    let (written, output) = tokio::join!(write, child.wait_with_output());
+    let output = output.context("agent command failed")?;
+    written.context("cannot write to agent stdin")?;
     if !output.status.success() {
         bail!(
             "agent command exited with {}: {}",
@@ -242,6 +249,29 @@ mod tests {
             fails.ask("x", Duration::from_secs(5)).await.unwrap_err()
         );
         assert!(err.contains("boom"), "{err}");
+
+        // Exits without reading stdin; a large message makes the write hit the
+        // closed pipe reliably. The exit status must win over "broken pipe".
+        let big = "x".repeat(1 << 20);
+        let ignores_input = Agent::Command(vec!["sh".into(), "-c".into(), "exit 4".into()]);
+        let err = format!(
+            "{:#}",
+            ignores_input
+                .ask(&big, Duration::from_secs(5))
+                .await
+                .unwrap_err()
+        );
+        assert!(
+            err.contains("exited with") && !err.contains("pipe"),
+            "{err}"
+        );
+
+        // A large message echoed back: would deadlock with write-then-read.
+        let cat = Agent::Command(vec!["cat".into()]);
+        assert_eq!(
+            cat.ask(&big, Duration::from_secs(5)).await.unwrap().len(),
+            big.len()
+        );
 
         let slow = Agent::Command(vec!["sleep".into(), "5".into()]);
         let err = format!(
