@@ -1,5 +1,6 @@
 # Release: push a tag like `v0.2.0` (matching Cargo.toml's version) to
-#   1. publish the crate to crates.io (skipped if that version is already there),
+#   1. publish the crate to crates.io via trusted publishing (skipped if that
+#      version is already there),
 #   2. create the GitHub Release,
 #   3. build binaries for 5 platforms; each attaches itself to the release when done.
 #
@@ -118,23 +119,36 @@ jobs:
 
   crates-io:
     needs: check-version
+    # Also runs on manual dispatch, where it proves authentication works
+    # but only dry-runs the publish.
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
+    # Trusted publishing: crates.io only issues a token to this workflow file
+    # running in this environment, and the environment only accepts `v*` tags.
+    # No long-lived token is stored anywhere.
+    environment: release
+    permissions:
+      id-token: write   # lets the job ask GitHub for a signed identity token (OIDC)
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - name: Publish unless this version is already on crates.io
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Is this version already on crates.io?
+        id: check
         run: |
           version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)
           status=$(curl -s -o /dev/null -w '%{http_code}' -A "evalforge-release (github.com/sriram613/evalforge)" \
             "https://crates.io/api/v1/crates/evalforge/$version")
-          if [ "$status" = "200" ]; then
-            echo "evalforge $version is already on crates.io; skipping"
-            exit 0
-          fi
-          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::error::repository secret CARGO_REGISTRY_TOKEN is not set"
-            exit 1
-          fi
-          cargo publish --locked
+          echo "published=$([ "$status" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "evalforge $version on crates.io: HTTP $status"
+      # Exchanges the identity token for a crates.io token that expires in
+      # 30 minutes and is revoked when the job ends.
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v') && steps.check.outputs.published == 'false'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
+      - name: Dry run (manual dispatch)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: cargo publish --locked --dry-run
