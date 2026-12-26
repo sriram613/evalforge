@@ -25,6 +25,8 @@ Real output on an Apple M6 (long evidence lines shortened). Between runs, the ex
 
 > **Status: experimental (v0.1).** Built in public, step by step (see [Roadmap](#roadmap)). The suite format may still change between minor versions.
 
+**Website:** [sriram613.github.io/evalforge](https://sriram613.github.io/evalforge/)
+
 **Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Test any agent](#test-any-agent) · [Conversations and tool calls](#conversations-and-tool-calls) · [Catch regressions](#catch-regressions) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
 
 ## Why this, and when to use something else

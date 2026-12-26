@@ -28,6 +28,10 @@ Unit tests need no network or model. Live runs need Ollama (`brew services start
 | [`report/`](src/report/AGENTS.md) | Render one self-contained HTML report. |
 | [`runner/`](src/runner/AGENTS.md) | The `run` command: orchestrate everything, terminal output. |
 
+## Website
+
+`site/` is the project website (plain HTML/CSS/JS, no build), deployed to https://sriram613.github.io/evalforge/ by `.github/workflows/site.yml` on every push to `main` that touches it. Its examples are real EvalForge output; keep them true when behaviour changes. Excluded from the crate.
+
 ## Dependency direction (keep it a DAG)
 
 ```

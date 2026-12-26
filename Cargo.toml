@@ -8,7 +8,7 @@ license = "MIT"
 repository = "https://github.com/sriram613/evalforge"
 readme = "README.md"
 # Screenshots and CI config are for GitHub; the crate only needs source and examples.
-exclude = ["docs/", ".github/", "CLAUDE.md", ".env", ".env.*"]
+exclude = ["docs/", "site/", ".github/", "CLAUDE.md", ".env", ".env.*"]
 keywords = ["llm", "evaluation", "agents", "testing", "ollama"]
 categories = ["command-line-utilities", "development-tools::testing"]
 

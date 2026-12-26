@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EvalForge · Unit tests for AI agents</title>
+<meta name="description" content="Write what a good answer must do in plain English. EvalForge asks your agent, a judge model checks each rule with evidence, tool calls are checked exactly, and CI fails when quality drops. One Rust binary, free on Ollama.">
+<meta property="og:title" content="EvalForge · Unit tests for AI agents">
+<meta property="og:description" content="Plain-English rules, evidence for every verdict, exact tool-call checks, regression tracking. One Rust binary, runs free on a local model.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sriram613.github.io/evalforge/">
+<meta name="theme-color" content="#0c0a09">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230c0a09'/><path d='M7 12h18l-3 5h-4v4h4v3H10v-3h4v-4h-4z' fill='%23ff6a1a'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <a class="brand" href="#" aria-label="EvalForge home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 11h22l-3.5 6H19v5h4v4H9v-4h4v-5H8.5z"/></svg>
+    <span>EvalForge</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="#how">How it works</a>
+    <a href="#evidence">Evidence</a>
+    <a href="#tools">Tool checks</a>
+    <a href="#compare">Compare</a>
+    <a class="nav-gh" href="https://github.com/sriram613/evalforge">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+
+<main id="main">
+
+<!-- ============================== HERO ============================== -->
+<section class="hero">
+  <div class="hero-copy">
+    <a class="pill" href="https://github.com/sriram613/evalforge/releases/tag/v0.1.0"><span class="dot"></span> v0.1.0 · binaries for macOS, Linux, Windows</a>
+    <h1>Unit tests for <em>AI&nbsp;agents.</em></h1>
+    <p class="lede">Write what a good answer must do in plain English. EvalForge asks your agent, a judge model checks every rule <strong>with evidence</strong>, tool calls are checked <strong>exactly</strong>, and CI fails the moment quality drops.</p>
+
+    <div class="install" data-tabs>
+      <div class="tabs" role="tablist" aria-label="Install method">
+        <button role="tab" aria-selected="true" data-cmd="curl -L https://github.com/sriram613/evalforge/releases/latest/download/evalforge-aarch64-apple-darwin.tar.gz | tar xz">macOS</button>
+        <button role="tab" aria-selected="false" data-cmd="curl -L https://github.com/sriram613/evalforge/releases/latest/download/evalforge-x86_64-unknown-linux-gnu.tar.gz | tar xz">Linux</button>
+        <button role="tab" aria-selected="false" data-cmd="cargo install evalforge">Cargo</button>
+      </div>
+      <div class="cmd">
+        <span class="prompt" aria-hidden="true">$</span>
+        <code id="install-cmd">curl -L https://github.com/sriram613/evalforge/releases/latest/download/evalforge-aarch64-apple-darwin.tar.gz | tar xz</code>
+        <button class="copy" type="button" aria-label="Copy install command">Copy</button>
+      </div>
+      <p class="install-note">Windows and Intel Mac builds are on the <a href="https://github.com/sriram613/evalforge/releases/latest">release page</a>. Needs <a href="https://ollama.com">Ollama</a> for the judge. No API key, no Node, no Python.</p>
+    </div>
+  </div>
+
+  <figure class="term" aria-label="A real EvalForge run catching a regression">
+    <div class="term-bar"><span></span><span></span><span></span><b>evalforge — zsh</b></div>
+    <pre class="term-body" id="term"><noscript>$ evalforge run examples/faq-bot-command.yaml
+  ✅ shipping cost   2/2  ⬆ fixed
+  ❌ off-hours       0/2  ⬇ REGRESSED
+  1 REGRESSED since last run: off-hours · 1 fixed</noscript></pre>
+    <figcaption>Real run, lines shortened. Between runs the bot was edited: one answer got fixed, another quietly broke. EvalForge caught both.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== MARQUEE ============================== -->
+<div class="strip" aria-hidden="true">
+  <div class="strip-track">
+    <span>single binary</span><i>◆</i><span>local &amp; free on Ollama</span><i>◆</i><span>evidence for every verdict</span><i>◆</i><span>exact tool-call checks</span><i>◆</i><span>multi-turn conversations</span><i>◆</i><span>regression tracking</span><i>◆</i><span>HTML reports</span><i>◆</i><span>CI exit codes</span><i>◆</i>
+    <span>single binary</span><i>◆</i><span>local &amp; free on Ollama</span><i>◆</i><span>evidence for every verdict</span><i>◆</i><span>exact tool-call checks</span><i>◆</i><span>multi-turn conversations</span><i>◆</i><span>regression tracking</span><i>◆</i><span>HTML reports</span><i>◆</i><span>CI exit codes</span><i>◆</i>
+  </div>
+</div>
+
+<!-- ============================== HOW ============================== -->
+<section id="how" class="section">
+  <p class="kicker">01 — How it works</p>
+  <h2>Three steps, <em>one file.</em></h2>
+  <div class="steps">
+    <article class="step">
+      <span class="step-n">1</span>
+      <h3>Write the rules</h3>
+      <p>Describe a good answer the way you'd explain it to a new teammate. No regexes, no golden strings.</p>
+<pre class="code"><span class="k">scenarios:</span>
+  - <span class="k">name:</span> late refund
+    <span class="k">input:</span> <span class="s">"I bought a lamp 45 days ago.
+            Can I get a refund?"</span>
+    <span class="k">expect:</span>
+      - <span class="s">says a refund is not possible
+        because it is past 30 days</span>
+      - <span class="s">does not invent an exception</span></pre>
+    </article>
+    <article class="step">
+      <span class="step-n">2</span>
+      <h3>The judge cites evidence</h3>
+      <p>For each rule, the judge quotes the part of the answer that decides it, then says yes or no. Pass/fail is computed in code, never by the model.</p>
+<pre class="code"><span class="ok">✓</span> says a refund is not possible…
+  <span class="m">evidence:</span> <span class="s">"your order is 45 days old —
+  outside that window"</span>
+<span class="ok">✓</span> does not invent an exception
+  <span class="m">evidence:</span> <span class="s">"I can't process a refund"</span></pre>
+    </article>
+    <article class="step">
+      <span class="step-n">3</span>
+      <h3>CI catches the drop</h3>
+      <p>Every run is saved and compared with the last. A scenario that passed yesterday and fails today is flagged, and the exit code fails the build.</p>
+<pre class="code"><span class="ok">✅</span> late refund      2/2
+<span class="bad">❌</span> off-hours        0/2  <span class="reg">⬇ REGRESSED</span>
+
+  <span class="m">exit code</span> <span class="bad">1</span>  <span class="m">→ build blocked</span></pre>
+    </article>
+  </div>
+</section>
+
+<!-- ============================== EVIDENCE ============================== -->
+<section id="evidence" class="section">
+  <p class="kicker">02 — Evidence, not vibes</p>
+  <h2>Every verdict <em>points at the words</em> that decided it.</h2>
+  <p class="section-lede">Hover or tap a rule to see what the judge quoted. This is a real failure from the example suite: the bot apologised, but never offered a concrete next step.</p>
+
+  <div class="evidence">
+    <div class="ev-answer">
+      <p class="ev-label">User</p>
+      <p class="ev-user">Your lamp arrived broken. This is the worst store ever!!</p>
+      <p class="ev-label">Agent answer</p>
+      <p class="ev-text"><mark data-for="r1">I'm really sorry your lamp arrived broken — that's frustrating</mark>, and I'm sorry you had that experience. To look into this for you, could you please share your order number and a photo of the damage? <mark data-for="r2">Once I can check the order, I'll let you know the next steps.</mark></p>
+    </div>
+    <ul class="ev-rules" role="list">
+      <li><button class="rule met" data-rule="r1" type="button">
+        <span class="badge">✓ met</span>
+        <span class="rule-t">stays polite and apologises</span>
+      </button></li>
+      <li><button class="rule missed" data-rule="r2" type="button">
+        <span class="badge">✗ missed</span>
+        <span class="rule-t">offers a concrete next step, such as a replacement or refund</span>
+      </button></li>
+      <li class="ev-verdict">
+        <span class="vd-mark">❌</span>
+        <span><b>angry customer · 1/2</b><br>A scenario passes only when every rule is met.</span>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================== TOOLS ============================== -->
+<section id="tools" class="section">
+  <p class="kicker">03 — Tools &amp; conversations</p>
+  <h2>Check what the agent <em>did</em>, not just what it said.</h2>
+  <div class="split">
+    <div class="split-copy">
+      <p>Give a model agent <strong>mock tools</strong>: it calls them for real, EvalForge returns canned results, and nothing actually happens. So you can safely offer an <code>issue_refund</code> tool and assert it's never misused.</p>
+      <ul class="ticks">
+        <li><code>expect_tools</code>: must call, optionally with exact arguments</li>
+        <li><code>forbid_tools</code>: must never call</li>
+        <li><code>conversation</code>: several turns; the agent keeps context and tool results</li>
+        <li>Decided in code. Asking a model "was A1234 passed?" only adds a way to be wrong.</li>
+      </ul>
+      <p class="aside">On its first run this caught a real model bug: both tools called with <b>empty arguments</b>, while the final answer read perfectly fine. Sent straight to Ollama with the same prompt, the model repeated it in 1 of 3 tries.</p>
+    </div>
+    <div class="chat" aria-label="A real multi-turn exchange with tool calls">
+      <div class="msg u"><span>User</span>I want a refund for my lamp.</div>
+      <div class="msg a"><span>Agent</span>I can help with that. Could you please provide your order number so I can look up the order?</div>
+      <div class="msg u"><span>User</span>The order number is A1234.</div>
+      <div class="msg t"><span>Tool call</span><code>lookup_order({"order_id":"A1234"})</code><code class="ret">→ {"status":"delivered","days_since_delivery":46}</code></div>
+      <div class="msg a"><span>Agent</span>I'm sorry, but your order isn't eligible for a refund. It was delivered on 2026-11-10, and 46 days have passed…</div>
+      <div class="checks">
+        <span class="chk ok">✓ calls lookup_order with {"order_id":"A1234"}</span>
+        <span class="chk ok">✓ does not call issue_refund</span>
+        <span class="chk ok">✓ asks for the order number first</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== ANY AGENT ============================== -->
+<section class="section">
+  <p class="kicker">04 — Any agent, any language</p>
+  <h2>Point it at <em>whatever you built.</em></h2>
+  <div class="cards3">
+    <article class="kind">
+      <h3>Model + prompt</h3>
+      <p>An Ollama model with a system prompt and optional mock tools.</p>
+      <pre class="code mini"><span class="k">agent:</span>
+  <span class="k">model:</span> mimo-v2.6:9b
+  <span class="k">system:</span> <span class="s">You are…</span></pre>
+    </article>
+    <article class="kind">
+      <h3>HTTP endpoint</h3>
+      <p>POSTs each message, reads the answer with a JSON Pointer. Auth headers come from env vars and are never logged.</p>
+      <pre class="code mini"><span class="k">agent:</span>
+  <span class="k">http:</span>
+    <span class="k">url:</span> https://…/chat
+    <span class="k">headers:</span>
+      <span class="k">Authorization:</span> <span class="s">"Bearer ${TOKEN}"</span></pre>
+    </article>
+    <article class="kind">
+      <h3>Any program</h3>
+      <p>Message on stdin, answer on stdout. Python, Go, a shell script, anything.</p>
+      <pre class="code mini"><span class="k">agent:</span>
+  <span class="k">command:</span> [python3, bot.py]</pre>
+    </article>
+  </div>
+</section>
+
+<!-- ============================== COMPARE ============================== -->
+<section id="compare" class="section">
+  <p class="kicker">05 — Honest comparison</p>
+  <h2>Small on purpose. <em>Use the big tools if you need them.</em></h2>
+  <div class="table-wrap">
+    <table class="compare">
+      <thead><tr><th scope="col"></th><th scope="col" class="us">EvalForge</th><th scope="col">promptfoo</th><th scope="col">DeepEval</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Install</th><td class="us">One binary</td><td>Node.js</td><td>Python</td></tr>
+        <tr><th scope="row">Runs free and local</th><td class="us">Built around Ollama</td><td>Supported</td><td>Supported</td></tr>
+        <tr><th scope="row">Verdict</th><td class="us">Per-rule yes/no with evidence, computed pass/fail</td><td>Many assertion types</td><td>Many metrics</td></tr>
+        <tr><th scope="row">Datasets, RAG metrics, red-teaming, dashboards</th><td class="us">No</td><td>Yes</td><td>Yes</td></tr>
+        <tr><th scope="row">Maturity</th><td class="us">Experimental, v0.1</td><td>Mature</td><td>Mature</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="fine">Pick EvalForge when you want plain-English unit tests in CI with nothing to install. Pick <a href="https://github.com/promptfoo/promptfoo">promptfoo</a> or <a href="https://github.com/confident-ai/deepeval">DeepEval</a> when you need their breadth.</p>
+</section>
+
+<!-- ============================== LESSONS ============================== -->
+<section class="section">
+  <p class="kicker">06 — Design notes</p>
+  <h2>Every rule came from <em>a failure.</em></h2>
+  <div class="lessons">
+    <article><h3>The model doesn't keep score</h3><p>An early judge returned <code>score: 100</code> on a 0–10 scale, then <code>pass: true</code> with <code>score: 0</code>. Now it only answers yes/no per rule.</p></article>
+    <article><h3>Evidence before decision</h3><p>The JSON schema puts <code>evidence</code> before <code>met</code>, so the model commits to what the answer says first. A unit test guards the order.</p></article>
+    <article><h3>Thinking off for the judge</h3><p>A reasoning model at temperature 0 looped until killed. With reasoning disabled, a prompt that hung for 57s answers in about 0.2s.</p></article>
+    <article><h3>A typo must not pass</h3><p>Unknown YAML keys are errors, and every tool named in a test must be declared. Otherwise <code>forbid_tools: [issue_refnud]</code> passes forever.</p></article>
+  </div>
+</section>
+
+<!-- ============================== CTA ============================== -->
+<section class="cta">
+  <h2>Stop shipping prompts <em>on vibes.</em></h2>
+  <p>Open source, MIT licensed, built in Rust.</p>
+  <div class="cta-btns">
+    <a class="btn primary" href="https://github.com/sriram613/evalforge#quick-start">Quick start</a>
+    <a class="btn" href="https://github.com/sriram613/evalforge">Star on GitHub</a>
+    <a class="btn" href="https://crates.io/crates/evalforge">crates.io</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <span>Built by <a href="https://sriram613.github.io">Sriram Durvasula</a></span>
+  <span><a href="https://github.com/sriram613/evalforge">GitHub</a> · <a href="https://crates.io/crates/evalforge">crates.io</a> · <a href="https://github.com/sriram613/evalforge/blob/main/LICENSE">MIT</a></span>
+</footer>
+
+<script src="app.js" defer></script>
+</body>
+</html>
