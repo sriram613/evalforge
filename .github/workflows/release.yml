@@ -9,7 +9,7 @@
 # If a build never starts, re-run just that job: it uploads with --clobber.
 #
 # Run it by hand (Actions → Release → Run workflow) to build the binaries
-# without releasing anything: a dry run.
+# without releasing anything: a dry run (the crates.io job is skipped).
 
 name: Release
 
@@ -119,9 +119,9 @@ jobs:
 
   crates-io:
     needs: check-version
-    # Also runs on manual dispatch, where it proves authentication works
-    # but only dry-runs the publish.
-    if: ${{ !cancelled() && !failure() }}
+    # Tags only: the `release` environment rejects anything but `v*` tags, so
+    # on a manual dry run this job would just be refused.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     # Trusted publishing: crates.io only issues a token to this workflow file
     # running in this environment, and the environment only accepts `v*` tags.
