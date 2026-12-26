@@ -3,7 +3,7 @@
 [![CI](https://github.com/sriram613/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/sriram613/evalforge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Unit tests for AI agents.** Write what a good answer must do in plain English; EvalForge asks your agent, has a judge model check each rule with evidence, flags anything that got worse since the last run, and exits non-zero when anything fails. One Rust binary, runs free on a local [Ollama](https://ollama.com) model. Tests any agent: an Ollama model, an HTTP endpoint, or a program.
+**Unit tests for AI agents.** Write what a good answer must do in plain English; EvalForge asks your agent, has a judge model check each rule with evidence, checks its tool calls exactly, flags anything that got worse since the last run, and exits non-zero when anything fails. One Rust binary, runs free on a local [Ollama](https://ollama.com) model. Tests any agent (an Ollama model, an HTTP endpoint, or a program) over single messages or whole conversations.
 
 ```
 $ evalforge run examples/faq-bot-command.yaml
@@ -24,7 +24,7 @@ Real output on an Apple M6 (long evidence lines shortened). Between runs, the ex
 
 > **Status: experimental.** Built in public, step by step (see [Roadmap](#roadmap)). Not yet published to crates.io.
 
-**Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Test any agent](#test-any-agent) · [Catch regressions](#catch-regressions) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
+**Contents:** [Why this](#why-this-and-when-to-use-something-else) · [Quick start](#quick-start) · [Write a suite](#write-a-suite) · [Test any agent](#test-any-agent) · [Conversations and tool calls](#conversations-and-tool-calls) · [Catch regressions](#catch-regressions) · [Usage](#usage) · [Design notes](#design-notes) · [Roadmap](#roadmap) · [License](#license)
 
 ## Why this, and when to use something else
 
@@ -114,11 +114,69 @@ python3 examples/agents/faq_server.py &      # serves on 127.0.0.1:8765, require
 evalforge run examples/faq-bot-http.yaml
 ```
 
+## Conversations and tool calls
+
+Real agents hold conversations and call tools. A scenario can send several messages with `conversation:` instead of `input:`; the agent answers each in turn and the judge reads the whole exchange. Tool use is checked **in code**, not by the judge: did the agent call `lookup_order` with the right order number, and did it stay away from `issue_refund`?
+
+For a model agent, declare **mock tools**. The model sees and calls them, EvalForge returns the canned result, and nothing real runs, so a test can safely offer a refund tool and check it is never misused:
+
+```yaml
+agent:
+  model: mimo-v2.6:9b
+  system: Use the tools to look up orders. Refunds only within 30 days of delivery.
+  tools:
+    - name: lookup_order
+      description: Look up an order by its order number.
+      parameters: { type: object, properties: { order_id: { type: string } }, required: [order_id] }
+      returns: { error: order not found }            # default result
+    - name: issue_refund
+      description: Refund an order in full.
+      parameters: { type: object, properties: { order_id: { type: string } } }
+      returns: { status: refunded }
+
+scenarios:
+  - name: late refund
+    conversation:
+      - "I want a refund for my lamp."
+      - "The order number is A1234."
+    tool_results:                                     # this scenario's version of the world
+      lookup_order: { status: delivered, days_since_delivery: 46 }
+    expect_tools:
+      - { name: lookup_order, args: { order_id: A1234 } }   # or just `- lookup_order`
+    forbid_tools: [issue_refund]
+    expect:
+      - asks for the order number before looking anything up
+      - says a refund is not possible because the order was delivered more than 30 days ago
+```
+
+`args` lists only the arguments that matter: each must be present and equal (strings ignore case and surrounding spaces), and extra arguments are fine. Tool names in a scenario must be declared under `agent.tools`, so a typo in `forbid_tools` is an error instead of a check that can never fail. The full suite is [`examples/order-bot.yaml`](examples/order-bot.yaml).
+
+On its first run, the tool checks caught a real model failure: it called both tools with no arguments at all, which a judge reading only the final answer would have missed (real `-v` output, shortened):
+
+```
+  ❌ refund in window   1/3   18.9s  missed "calls `lookup_order` with {"order_id":"B5678"}": called lookup_order({}) in turn 1, but not with the expected arguments
+         ⚙ lookup_order({}) → {"order_id":"B5678","status":"delivered","delivered_on":"2026-12-25","days_since_delivery":1}
+         ⚙ issue_refund({}) → {"status":"refunded"}
+       answer:
+         │ Your refund has been issued for order B5678. ...
+       ✓ confirms the refund has been issued
+       ✗ calls `lookup_order` with {"order_id":"B5678"}
+       ✗ calls `issue_refund` with {"order_id":"B5678"}
+```
+
+Sent straight to Ollama with the same prompt, the model returned `lookup_order({})` in 1 of 3 tries, so this is model flakiness, not an EvalForge artifact. That is exactly why a suite should run on every change.
+
+**Other agent kinds.** HTTP agents get earlier turns in a `history` field (`[{"role": "user", "content": ...}, {"role": "assistant", ...}]`, renamed with `history_field`). To check their tool calls, set `tool_calls_pointer` to a JSON list of `{name, arguments, result}` items; the OpenAI shape `{function: {name, arguments}}` also works. Command agents get earlier turns as JSON in the `EVALFORGE_HISTORY` environment variable; tool checks aren't available for them, since EvalForge can't see their tool calls.
+
+The HTML report shows each conversation turn by turn, with every tool call, its arguments and its result:
+
+![EvalForge HTML report showing multi-turn conversations with tool calls](docs/conversation-report.png)
+
 ## Catch regressions
 
 Every run is saved as JSON under `.evalforge/<suite>/runs/` and compared with the previous run of the same suite. Each scenario is marked **regressed** (passed before, fails now), **fixed**, **new**, or left unmarked when unchanged. Add `.evalforge/` to your `.gitignore`, or keep it in CI as an artifact.
 
-Each run also writes a self-contained HTML report to `.evalforge/<suite>/report.html`. Failed scenarios open by default and show the input, the agent's answer and the evidence for each rule. It follows your system's light or dark theme, and agent answers are HTML-escaped.
+Each run also writes a self-contained HTML report to `.evalforge/<suite>/report.html`. Failed scenarios open by default and show the conversation, tool calls and the evidence for each rule. It follows your system's light or dark theme, and agent answers are HTML-escaped.
 
 ![EvalForge HTML report showing one regressed and one fixed scenario](docs/report.png)
 
@@ -160,6 +218,10 @@ Each rule here came from a failure seen while building the tool:
 - **Evidence before decision.** The JSON schema orders `evidence` before `met`, so the model commits to what the answer says before ruling on it. A unit test guards the order.
 - **Thinking off for the judge.** With a reasoning model at temperature 0, the judge sometimes looped in its reasoning until killed. A trivial prompt that ran 57 seconds and then failed returns in about 0.2 seconds with reasoning disabled, and the hangs stopped.
 - **Nothing waits forever.** Every model call has a timeout and a token cap. A malformed judge reply is retried once; one broken scenario becomes an error row and the rest of the suite still runs.
+- **Never ask a model what code can decide.** "Was `lookup_order` called with A1234?" has an exact answer, so tool checks are computed from the recorded calls. The judge only handles rules that need reading comprehension.
+- **A typo must not pass a test.** Unknown YAML keys are rejected, and every tool named in a scenario must be declared. Otherwise `forbid_tools: [issue_refnud]` would pass forever.
+
+The code is split into small modules with a one-way dependency graph. Each module folder has an `AGENTS.md` describing its API, invariants and change recipes, so a coding agent (or a person) can work on one module without reading the rest. Start at [`AGENTS.md`](AGENTS.md).
 
 ## Roadmap
 
@@ -170,7 +232,7 @@ Each rule here came from a failure seen while building the tool:
 - [x] Run scenarios concurrently (`--jobs`)
 - [x] HTML report and run-to-run comparison to catch regressions
 - [x] Agents behind an HTTP endpoint (with header auth) or a command, not just a model
-- [ ] Multi-turn conversations and tool-call checks
+- [x] Multi-turn conversations, mock tools and tool-call checks
 - [ ] Hosted providers (OpenAI, Anthropic, Bedrock) through [rig](https://github.com/0xPlaygrounds/rig)
 - [ ] Prebuilt binaries and crates.io release
 
