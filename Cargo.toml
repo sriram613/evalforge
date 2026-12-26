@@ -12,9 +12,13 @@ categories = ["command-line-utilities", "development-tools::testing"]
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+futures = "0.3.34"
 rig-core = { version = "0.47.2", features = ["reqwest"] }
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.2.0"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tokio = { version = "1.55.0", features = ["full"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.192"

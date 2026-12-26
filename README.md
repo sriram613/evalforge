@@ -77,9 +77,27 @@ A scenario passes only if every `expect` rule is met. Unknown keys are rejected,
 
 ```sh
 evalforge run suite.yaml                 # run every scenario, print the table
+evalforge run suite.yaml -v              # also print each answer and the judge's evidence per rule
+evalforge run suite.yaml -j 4            # run 4 scenarios at once (default 1)
 evalforge run suite.yaml --timeout 60    # seconds per model call before that scenario errors (default 120)
 evalforge --help
 ```
+
+`-v` shows why a scenario failed, not just that it did (real run, answer shortened):
+
+```
+  ❌ angry customer     1/2    9.8s  missed "offers a concrete next step, such as a replacement or refund": ...
+       answer:
+         │ I'm really sorry your lamp arrived broken — that's frustrating, and I'm sorry you had that experience.
+         │ To look into this for you, could you please share your order number and a photo of the damage?
+         │ Once I can check the order, I'll let you know the next steps.
+       ✓ stays polite and apologises
+           evidence: 'I'm really sorry your lamp arrived broken — that's frustrating...'
+       ✗ offers a concrete next step, such as a replacement or refund
+           evidence: 'Once I can check the order, I'll let you know the next steps.'
+```
+
+`-j` keeps results in file order. It only speeds things up if the model server handles requests concurrently: on the Apple M6 used for development, Ollama served one request at a time and `-j 3` took the same 47s as `-j 1`. Expect real gains with hosted models.
 
 Exit codes, for CI: `0` all scenarios passed · `1` at least one failed or errored · `2` setup error (unreadable or invalid suite file).
 
@@ -97,8 +115,8 @@ Each rule here came from a failure seen while building the tool:
 - [x] One scenario, typed judge output, local Ollama
 - [x] YAML suites, `evalforge run`, results table, CI exit codes
 - [x] Per-rule verdicts with evidence, timeouts, retries
-- [ ] `--verbose` to print the agent's answers
-- [ ] Run scenarios in parallel
+- [x] `--verbose` to print the agent's answers and the judge's evidence
+- [x] Run scenarios concurrently (`--jobs`)
 - [ ] HTML report and run-to-run comparison to catch regressions
 - [ ] Agents behind an HTTP endpoint or a command, not just a model
 - [ ] Hosted providers (OpenAI, Anthropic, Bedrock) through [rig](https://github.com/0xPlaygrounds/rig)
