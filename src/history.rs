@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::judge::Check;
 
 /// Bump when the file format changes incompatibly.
-const FORMAT_VERSION: u32 = 1;
+/// v2: `input`/`answer` replaced by `turns`, which also hold tool calls.
+const FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunRecord {
@@ -30,12 +31,36 @@ pub struct RunRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScenarioRecord {
     pub name: String,
-    pub input: String,
-    pub answer: Option<String>,
+    /// The exchange so far. On an error, holds the turns completed before it.
+    pub turns: Vec<Turn>,
     pub status: Status,
     pub checks: Vec<Check>,
     pub error: Option<String>,
     pub seconds: f64,
+}
+
+/// One user message, the tools the agent called while handling it, and its reply.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Turn {
+    pub user: String,
+    #[serde(default)]
+    pub tool_calls: Vec<ToolCallRecord>,
+    pub answer: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCallRecord {
+    pub name: String,
+    pub arguments: serde_json::Value,
+    /// What the tool returned, when known (always for mock tools).
+    pub result: Option<String>,
+}
+
+impl ToolCallRecord {
+    /// `lookup_order({"order_id":"A1234"})`
+    pub fn signature(&self) -> String {
+        format!("{}({})", self.name, self.arguments)
+    }
 }
 
 // RUST NOTE: `Copy` lets a small value be duplicated implicitly, like an int.
@@ -132,7 +157,14 @@ impl History {
         files.sort();
         for path in files.iter().rev() {
             match load(path) {
-                Ok(run) => return Some(run),
+                Ok(Some(run)) => return Some(run),
+                Ok(None) => {
+                    // Everything older is older still; don't warn file by file.
+                    eprintln!(
+                        "note: previous runs use an older EvalForge format; this run starts a new baseline"
+                    );
+                    return None;
+                }
                 Err(e) => eprintln!("warning: skipping unreadable history file: {e:#}"),
             }
         }
@@ -151,18 +183,23 @@ impl History {
     }
 }
 
-fn load(path: &Path) -> Result<RunRecord> {
+/// Ok(None) means the file is from another format version.
+fn load(path: &Path) -> Result<Option<RunRecord>> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let run: RunRecord = serde_json::from_str(&text)
+    // Read the version first: an old file won't fit today's struct.
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
+    }
+    let header: Header = serde_json::from_str(&text)
         .with_context(|| format!("invalid run file {}", path.display()))?;
-    anyhow::ensure!(
-        run.version == FORMAT_VERSION,
-        "{} has format version {}, expected {FORMAT_VERSION}",
-        path.display(),
-        run.version
-    );
-    Ok(run)
+    if header.version != FORMAT_VERSION {
+        return Ok(None);
+    }
+    let run = serde_json::from_str(&text)
+        .with_context(|| format!("invalid run file {}", path.display()))?;
+    Ok(Some(run))
 }
 
 #[cfg(test)]
@@ -197,6 +234,10 @@ mod tests {
         history.save(&second).unwrap();
 
         assert_eq!(history.latest().unwrap().seconds, 2.0);
+
+        // A newer file in an older format ends the search: new baseline.
+        std::fs::write(history.runs_dir().join("99999999-old.json"), r#"{"version": 1}"#).unwrap();
+        assert!(history.latest().is_none());
         assert!(history.report_path().ends_with("demo/report.html"));
         std::fs::remove_dir_all(root).unwrap();
     }

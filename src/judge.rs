@@ -2,7 +2,7 @@
 //! expectation, one by one, and must reply in a fixed JSON shape.
 //!
 //! Design rule: the model only makes per-expectation yes/no calls with
-//! evidence. Pass/fail and the score are computed here, in code. Early
+//! evidence. Pass/fail and the score are computed in code. Early
 //! versions let the model report `pass` and `score` itself, and it returned
 //! contradictions ("pass: true, score 0/10") and out-of-range scores (100/10).
 
@@ -17,7 +17,7 @@ use rig_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::suite::Scenario;
+use crate::history::Turn;
 
 /// The judge's decision on one expectation.
 // Field order matters: the model writes `evidence` before `met`, so it commits
@@ -39,29 +39,6 @@ struct JudgeReply {
     checks: Vec<Check>,
 }
 
-/// The graded result for one scenario.
-#[derive(Debug)]
-pub struct Verdict {
-    pub checks: Vec<Check>,
-}
-
-// RUST NOTE: `impl` adds methods to a type. `&self` means the method borrows
-// the value it's called on, like `self` in Python but read-only.
-impl Verdict {
-    pub fn met(&self) -> usize {
-        self.checks.iter().filter(|c| c.met).count()
-    }
-
-    pub fn total(&self) -> usize {
-        self.checks.len()
-    }
-
-    /// A scenario passes only if every expectation is met.
-    pub fn pass(&self) -> bool {
-        self.met() == self.total()
-    }
-}
-
 const JUDGE_SYSTEM: &str = "You are a strict evaluator of AI assistant answers. \
 For each expectation, in order, quote or paraphrase the part of the answer that decides it, \
 then say whether the answer meets it. Judge only what the answer says, not what it could have said. \
@@ -70,23 +47,49 @@ Reply only with JSON matching the schema.";
 /// Attempts per scenario when the judge's reply is malformed. Timeouts are not retried.
 const ATTEMPTS: usize = 2;
 
+/// What the judge reads. A single turn without tools keeps the original
+/// two-part prompt; anything longer becomes a labelled transcript.
+pub fn transcript(turns: &[Turn]) -> String {
+    if let [turn] = turns
+        && turn.tool_calls.is_empty()
+    {
+        return format!(
+            "User message: {}\n\nAssistant answer: {}",
+            turn.user, turn.answer
+        );
+    }
+    let mut out = String::from(
+        "Conversation. Expectations apply to the whole conversation. \
+Tool calls are shown in [brackets]; tool results are facts the assistant could see.\n",
+    );
+    for turn in turns {
+        out.push_str(&format!("\nUser: {}\n", turn.user));
+        for c in &turn.tool_calls {
+            match &c.result {
+                Some(r) => out.push_str(&format!("[assistant called {} -> {r}]\n", c.signature())),
+                None => out.push_str(&format!("[assistant called {}]\n", c.signature())),
+            }
+        }
+        out.push_str(&format!("Assistant: {}\n", turn.answer));
+    }
+    out
+}
+
+/// One check per expectation, decided by the judge model.
 pub async fn grade(
     model: &DynModel<Completion>,
-    scenario: &Scenario,
-    answer: &str,
+    expectations: &[String],
+    transcript: &str,
     timeout: Duration,
-) -> Result<Verdict> {
-    let numbered: Vec<String> = scenario
-        .expect
+) -> Result<Vec<Check>> {
+    let numbered: Vec<String> = expectations
         .iter()
         .enumerate()
         .map(|(i, e)| format!("{}. {e}", i + 1))
         .collect();
     let prompt = format!(
-        "User message: {}\n\nAssistant answer: {}\n\nExpectations ({}):\n{}\n\nCheck each expectation.",
-        scenario.input,
-        answer,
-        scenario.expect.len(),
+        "{transcript}\n\nExpectations ({}):\n{}\n\nCheck each expectation.",
+        expectations.len(),
         numbered.join("\n")
     );
 
@@ -106,8 +109,8 @@ pub async fn grade(
             .with_context(|| format!("judge did not answer within {}s", timeout.as_secs()))?
             .context("judge call failed")?
             .text();
-        match parse_verdict(&raw, scenario.expect.len()) {
-            Ok(v) => return Ok(v),
+        match parse_checks(&raw, expectations.len()) {
+            Ok(checks) => return Ok(checks),
             Err(e) => last_error = Some(e),
         }
     }
@@ -118,7 +121,7 @@ pub async fn grade(
 
 /// Parse and sanity-check the judge's reply. Separate from `grade` so it can be
 /// unit-tested without a model.
-fn parse_verdict(raw: &str, expected_checks: usize) -> Result<Verdict> {
+fn parse_checks(raw: &str, expected_checks: usize) -> Result<Vec<Check>> {
     let reply: JudgeReply = serde_json::from_str(raw)
         .with_context(|| format!("judge did not return valid JSON:\n{raw}"))?;
     // Never trust model output blindly, even when it matches the schema.
@@ -127,9 +130,7 @@ fn parse_verdict(raw: &str, expected_checks: usize) -> Result<Verdict> {
         "judge returned {} checks for {expected_checks} expectations",
         reply.checks.len()
     );
-    Ok(Verdict {
-        checks: reply.checks,
-    })
+    Ok(reply.checks)
 }
 
 #[cfg(test)]
@@ -141,31 +142,60 @@ mod tests {
         {"expectation": "b", "evidence": "says b", "met": true}]}"#;
 
     #[test]
-    fn passes_only_when_every_check_is_met() {
-        let v = parse_verdict(TWO_MET, 2).unwrap();
-        assert!(v.pass());
-        assert_eq!((v.met(), v.total()), (2, 2));
+    fn parses_each_check() {
+        let checks = parse_checks(TWO_MET, 2).unwrap();
+        assert!(checks.iter().all(|c| c.met));
 
         let one_missed = TWO_MET.replacen("true", "false", 1);
-        let v = parse_verdict(&one_missed, 2).unwrap();
-        assert!(!v.pass());
-        assert!(!v.checks[0].met && v.checks[1].met);
+        let checks = parse_checks(&one_missed, 2).unwrap();
+        assert!(!checks[0].met && checks[1].met);
     }
 
     #[test]
     fn rejects_wrong_number_of_checks() {
-        assert!(parse_verdict(TWO_MET, 3).is_err());
+        assert!(parse_checks(TWO_MET, 3).is_err());
     }
 
     #[test]
     fn rejects_truncated_json() {
         // Seen in testing: the reply stopped mid-object.
-        assert!(parse_verdict(r#"{"checks": [{"expectation": "a", "evid"#, 1).is_err());
+        assert!(parse_checks(r#"{"checks": [{"expectation": "a", "evid"#, 1).is_err());
     }
 
     #[test]
     fn rejects_non_json() {
-        assert!(parse_verdict("Sure! The answer passes.", 1).is_err());
+        assert!(parse_checks("Sure! The answer passes.", 1).is_err());
+    }
+
+    #[test]
+    fn transcript_formats() {
+        use crate::history::ToolCallRecord;
+        let single = Turn {
+            user: "hi".into(),
+            tool_calls: vec![],
+            answer: "hello".into(),
+        };
+        // Unchanged from the single-turn prompt used before conversations existed.
+        assert_eq!(
+            transcript(std::slice::from_ref(&single)),
+            "User message: hi\n\nAssistant answer: hello"
+        );
+
+        let with_tool = Turn {
+            user: "order A1?".into(),
+            tool_calls: vec![ToolCallRecord {
+                name: "lookup_order".into(),
+                arguments: serde_json::json!({"order_id": "A1"}),
+                result: Some("delivered".into()),
+            }],
+            answer: "It was delivered.".into(),
+        };
+        let t = transcript(&[single, with_tool]);
+        assert!(t.contains("User: hi\nAssistant: hello\n"), "{t}");
+        assert!(
+            t.contains(r#"[assistant called lookup_order({"order_id":"A1"}) -> delivered]"#),
+            "{t}"
+        );
     }
 
     #[test]

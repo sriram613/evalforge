@@ -8,6 +8,7 @@
 
 // RUST NOTE: `mod x;` tells the compiler to include the file src/x.rs as module `x`.
 mod agent;
+mod checks;
 mod history;
 mod judge;
 mod report;
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use futures::stream::{self, StreamExt};
 use rig_core::{DynModel, operation::Completion, providers::ollama::Ollama};
@@ -82,37 +83,53 @@ impl Runner {
         let t = Instant::now();
         let mut record = ScenarioRecord {
             name: scenario.name.clone(),
-            input: scenario.input.clone(),
-            answer: None,
+            turns: Vec::new(),
             status: Status::Error,
             checks: Vec::new(),
             error: None,
             seconds: 0.0,
         };
-        // RUST NOTE: a labelled block lets us `break` out early with a value;
-        // here it keeps the error handling flat without a helper function.
-        let result: Result<()> = 'run: {
-            let answer = match self.agent.ask(&scenario.input, self.timeout).await {
-                Ok(a) => a,
-                Err(e) => break 'run Err(e),
-            };
-            record.answer = Some(answer);
-            let answer = record.answer.as_deref().unwrap_or_default();
-            match judge::grade(&self.judge_model, scenario, answer, self.timeout).await {
-                Ok(verdict) => {
-                    record.status = if verdict.pass() {
-                        Status::Pass
+        // RUST NOTE: an async block is a future we can `.await` right here;
+        // `?` inside it returns early from the block, not from `run`.
+        let result: Result<()> = async {
+            let mut session = self.agent.session(&scenario.tool_results);
+            let messages = scenario.messages();
+            for (i, message) in messages.iter().enumerate() {
+                let turn = session.send(message, self.timeout).await.with_context(|| {
+                    // Only worth saying which turn when there is more than one.
+                    if messages.len() > 1 {
+                        format!("turn {}", i + 1)
                     } else {
-                        Status::Fail
-                    };
-                    record.checks = verdict.checks;
-                    Ok(())
-                }
-                Err(e) => Err(e),
+                        "agent".into()
+                    }
+                })?;
+                record.turns.push(turn);
             }
-        };
+            if !scenario.expect.is_empty() {
+                let transcript = judge::transcript(&record.turns);
+                record.checks = judge::grade(
+                    &self.judge_model,
+                    &scenario.expect,
+                    &transcript,
+                    self.timeout,
+                )
+                .await?;
+            }
+            record
+                .checks
+                .extend(checks::tool_checks(scenario, &record.turns));
+            record.status = if record.checks.iter().all(|c| c.met) {
+                Status::Pass
+            } else {
+                Status::Fail
+            };
+            Ok(())
+        }
+        .await;
         if let Err(e) = result {
             record.error = Some(format!("{e:#}"));
+            // Keep the turns that completed, but no half-finished verdict.
+            record.checks.clear();
         }
         record.seconds = t.elapsed().as_secs_f64();
         record
@@ -291,9 +308,19 @@ fn print_row(s: &ScenarioRecord, change: Option<Change>, verbose: bool) {
     if !verbose {
         return;
     }
-    if let Some(answer) = &s.answer {
+    let multi = s.turns.len() > 1;
+    for (i, turn) in s.turns.iter().enumerate() {
+        if multi {
+            println!("       turn {}: {}", i + 1, turn.user);
+        }
+        for c in &turn.tool_calls {
+            match &c.result {
+                Some(r) => println!("         ⚙ {} → {r}", c.signature()),
+                None => println!("         ⚙ {}", c.signature()),
+            }
+        }
         println!("       answer:");
-        for line in answer.trim().lines() {
+        for line in turn.answer.trim().lines() {
             println!("         │ {line}");
         }
     }

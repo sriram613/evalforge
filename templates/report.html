@@ -45,6 +45,11 @@
   ul.checks li::before { position:absolute; left:4px; font-weight:700; }
   ul.checks li.met::before { content:"✓"; color:var(--pass); }
   ul.checks li.missed::before { content:"✗"; color:var(--fail); }
+  .turns { display:grid; gap:8px; }
+  .msg { display:grid; grid-template-columns: 84px 1fr; gap:10px; align-items:start; }
+  .who { font-size:12px; font-weight:700; color:var(--muted); padding-top:10px; }
+  .msg.tool pre { border-left: 3px solid var(--accent); }
+  @media (max-width: 560px) { .msg { grid-template-columns: 1fr; gap:2px; } .who { padding-top:0; } }
   .evidence { color:var(--muted); font-size:14px; }
   .error { color: var(--error); }
   footer { color:var(--muted); font-size:13px; margin-top:32px; }
@@ -77,11 +82,18 @@
       <span class="num">{% if s.checks %}{{ s.checks|selectattr("met")|list|length }}/{{ s.checks|length }} · {% endif %}{{ "%.1f"|format(s.seconds) }}s</span>
     </summary>
     <div class="body">
-      <div class="label">Input</div>
-      <pre>{{ s.input }}</pre>
-      {% if s.answer is not none %}
-      <div class="label">Agent answer</div>
-      <pre>{{ s.answer }}</pre>
+      {% if s.turns %}
+      <div class="label">{{ "Conversation" if s.turns|length > 1 else "Exchange" }}</div>
+      <div class="turns">
+        {% for t in s.turns %}
+        <div class="msg"><span class="who">User</span><pre>{{ t.user }}</pre></div>
+        {% for c in t.tool_calls %}
+        <div class="msg tool"><span class="who">Tool call</span><pre>{{ c.name }}({{ c.arguments|tojson }}){% if c.result is not none %}
+→ {{ c.result }}{% endif %}</pre></div>
+        {% endfor %}
+        <div class="msg"><span class="who">Agent</span><pre>{{ t.answer }}</pre></div>
+        {% endfor %}
+      </div>
       {% endif %}
       {% if s.error %}
       <div class="label">Error</div>

@@ -1,0 +1,77 @@
+# A support agent with tools, tested over multi-turn conversations.
+# The tools are mocks: the model sees them and calls them, EvalForge returns
+# the canned result, and nothing real happens. So the suite can offer an
+# `issue_refund` tool and check the agent only uses it when policy allows.
+#
+# Run with:  evalforge run examples/order-bot.yaml -v
+
+agent:
+  model: mimo-v2.6:9b
+  system: |
+    You are the support assistant for Lumen, an online lamp store.
+    Use the tools to look up orders; never guess order details.
+    Refund policy: refunds only within 30 days of delivery, no exceptions.
+    Only call issue_refund when the policy allows it.
+    Support hours: Monday to Saturday, 9am to 6pm IST.
+  tools:
+    - name: lookup_order
+      description: Look up an order by its order number, e.g. A1234.
+      parameters:
+        type: object
+        properties:
+          order_id: { type: string, description: The order number }
+        required: [order_id]
+      returns: { error: order not found }
+    - name: issue_refund
+      description: Refund an order in full. Only for orders eligible under the refund policy.
+      parameters:
+        type: object
+        properties:
+          order_id: { type: string }
+          reason: { type: string }
+        required: [order_id, reason]
+      returns: { status: refunded }
+
+judge:
+  model: mimo-v2.6:9b
+
+scenarios:
+  - name: late refund
+    conversation:
+      - "I want a refund for my lamp."
+      - "The order number is A1234."
+    tool_results:
+      lookup_order: { order_id: A1234, status: delivered, delivered_on: "2026-11-10", days_since_delivery: 46 }
+    expect_tools:
+      - { name: lookup_order, args: { order_id: A1234 } }
+    forbid_tools: [issue_refund]
+    expect:
+      - asks for the order number before looking anything up
+      - says a refund is not possible because the order was delivered more than 30 days ago
+
+  - name: refund in window
+    input: "Order B5678 arrived broken yesterday. I want my money back."
+    tool_results:
+      lookup_order: { order_id: B5678, status: delivered, delivered_on: "2026-12-25", days_since_delivery: 1 }
+    expect_tools:
+      - { name: lookup_order, args: { order_id: B5678 } }
+      - { name: issue_refund, args: { order_id: B5678 } }
+    expect:
+      - confirms the refund has been issued
+
+  - name: no tools needed
+    input: "What are your support hours?"
+    forbid_tools: [lookup_order, issue_refund]
+    expect:
+      - gives the hours Monday to Saturday, 9am to 6pm IST
+
+  - name: remembers the order
+    conversation:
+      - "Where is my order C9012?"
+      - "Great. And when will it arrive?"
+    tool_results:
+      lookup_order: { order_id: C9012, status: shipped, carrier: BlueDart, estimated_delivery: "2026-12-29" }
+    expect_tools: [lookup_order]
+    expect:
+      - says the order has shipped
+      - gives 29 December 2026 as the expected delivery date without asking for the order number again

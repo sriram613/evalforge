@@ -93,13 +93,21 @@ pub fn render(run: &RunRecord, previous: Option<&RunRecord>) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::{ToolCallRecord, Turn};
     use crate::judge::Check;
 
     fn scenario(name: &str, status: Status, answer: &str) -> ScenarioRecord {
         ScenarioRecord {
             name: name.into(),
-            input: "q".into(),
-            answer: Some(answer.into()),
+            turns: vec![Turn {
+                user: "q".into(),
+                tool_calls: vec![ToolCallRecord {
+                    name: "lookup".into(),
+                    arguments: serde_json::json!({"id": "<b>"}),
+                    result: Some("found".into()),
+                }],
+                answer: answer.into(),
+            }],
             status,
             checks: vec![Check {
                 expectation: "rule".into(),
@@ -137,6 +145,12 @@ mod tests {
             "answer was not escaped"
         );
         assert!(html.contains("&lt;script&gt;"));
+        // Tool calls are shown, with their arguments escaped too.
+        assert!(html.contains("lookup("), "{html}");
+        assert!(
+            !html.contains(r#""<b>""#),
+            "tool arguments were not escaped"
+        );
     }
 
     #[test]
