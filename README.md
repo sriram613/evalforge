@@ -101,7 +101,7 @@ evalforge run --help                   # also --timeout (default 120s) and --his
 
 Each run is saved under `.evalforge/<suite>/` with an HTML report (`report.html`) and compared with the previous run. Exit codes: `0` all passed · `1` a scenario failed or errored · `2` setup error (invalid suite, missing API key or variable).
 
-In GitHub Actions, use the [EvalForge Action](https://github.com/sriram613/evalforge-action). Give the suite a `ci:` block (here `provider: openai`) and pass the key as a secret:
+In GitHub Actions, use the [EvalForge Action](https://github.com/marketplace/actions/evalforge-agent-evals). Give the suite a `ci:` block (here `provider: openai`) and pass the key as a secret:
 
 ```yaml
 - uses: sriram613/evalforge-action@v1
