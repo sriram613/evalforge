@@ -85,7 +85,7 @@ jobs:
         run: |
           name=evalforge-${{ matrix.target }}
           mkdir "$name"
-          cp target/${{ matrix.target }}/release/evalforge README.md LICENSE "$name"/
+          cp target/${{ matrix.target }}/release/evalforge README.md LICENSE-MIT LICENSE-APACHE "$name"/
           tar czf "$name.tar.gz" "$name"
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
       - name: Package (Windows)
@@ -94,7 +94,7 @@ jobs:
         run: |
           $name = "evalforge-${{ matrix.target }}"
           New-Item -ItemType Directory $name | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/evalforge.exe, README.md, LICENSE $name
+          Copy-Item target/${{ matrix.target }}/release/evalforge.exe, README.md, LICENSE-MIT, LICENSE-APACHE $name
           Compress-Archive $name "$name.zip"
           $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"

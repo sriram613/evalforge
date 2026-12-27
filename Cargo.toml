@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.97.1"
 description = "Unit tests for AI agents: plain-English rules, a judge model checks each one with evidence."
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/sriram613/evalforge"
 readme = "README.md"
 # Screenshots and CI config are for GitHub; the crate only needs source and examples.

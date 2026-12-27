@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sriram613/evalforge/actions/workflows/ci.yml/badge.svg)](https://github.com/sriram613/evalforge/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/evalforge.svg)](https://crates.io/crates/evalforge)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 **Unit tests for AI agents.** Write what a good answer must do in plain English; EvalForge asks your agent, has a judge model check each rule with evidence, checks its tool calls exactly, flags anything that got worse since the last run, and exits non-zero when anything fails. One Rust binary. Runs free on a local [Ollama](https://ollama.com) model, or on OpenAI, Anthropic, Bedrock, Azure, Gemini or any OpenAI-compatible server, with different choices for your laptop and CI. Tests any agent (a model, an HTTP endpoint, or a program) over single messages or whole conversations.
 
@@ -334,4 +334,6 @@ The code is split into small modules with a one-way dependency graph. Each modul
 
 ## License
 
-[MIT](LICENSE) © Sriram Durvasula
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option. © Sriram Durvasula
+
+Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in EvalForge, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
