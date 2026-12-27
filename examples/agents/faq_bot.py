@@ -24,4 +24,7 @@ def answer(message: str) -> str:
 
 
 if __name__ == "__main__":
+    # EvalForge talks UTF-8; Windows Python defaults to cp1252 and can't print "₹".
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     print(answer(sys.stdin.read()))

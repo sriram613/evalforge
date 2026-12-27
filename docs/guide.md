@@ -48,7 +48,7 @@ For an OpenAI-style response, use `output_pointer: /choices/0/message/content`. 
 
 **Authentication.** Put credentials in `headers`. `${NAME}` is replaced with the environment variable `NAME`, so secrets stay out of the suite file and out of git. If a variable is missing, the run stops before any scenario starts (exit code 2). Header values are never printed or saved in run history.
 
-**A program.** EvalForge writes the message to stdin and reads the answer from stdout. A non-zero exit fails that scenario with the program's stderr:
+**A program.** EvalForge writes the message to stdin and reads the answer from stdout, both as UTF-8 (on Windows, Python needs `sys.stdout.reconfigure(encoding="utf-8")` or `PYTHONUTF8=1`). A non-zero exit fails that scenario with the program's stderr:
 
 ```yaml
 agent:
