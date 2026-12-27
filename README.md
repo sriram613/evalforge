@@ -23,7 +23,7 @@ Comparing with previous run at 2026-12-26T08:24:06+05:30
 
 Real output on an Apple M6 (long evidence lines shortened). Between runs, the example bot was edited to fix its shipping answer and, by mistake, to claim 24/7 support. EvalForge credits the fix and flags the regression.
 
-> **Status: experimental (v0.1).** Built in public, step by step (see [Roadmap](#roadmap)). The suite format may still change between minor versions.
+> **Status: experimental (v0.2).** Built in public, step by step (see [Roadmap](#roadmap)). The suite format may still change between minor versions.
 
 **Website:** [sriram613.github.io/evalforge](https://sriram613.github.io/evalforge/)
 
