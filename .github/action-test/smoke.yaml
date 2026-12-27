@@ -1,0 +1,9 @@
+agent:
+  command: [python, examples/agents/faq_bot.py]
+judge:
+  command: [python, .github/action-test/judge_stub.py]
+scenarios:
+  - name: shipping
+    input: How much is shipping?
+    expect:
+      - mentions shipping

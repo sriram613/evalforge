@@ -1,0 +1,30 @@
+# Smoke-tests sriram613/evalforge-action on every OS it supports.
+# No model or key: a command agent and a stub judge.
+name: Action test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: evalforge-action ref to test
+        default: main
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: sriram613/evalforge-action@main
+        id: evals
+        with:
+          suite: .github/action-test/smoke.yaml
+          args: -v
+      - name: Report was written
+        shell: bash
+        run: test -s "${{ steps.evals.outputs.report }}" && echo "report at ${{ steps.evals.outputs.report }}"
