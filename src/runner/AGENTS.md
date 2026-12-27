@@ -23,7 +23,7 @@
 - Depends on: `cli`, `suite`, `provider`, `agent`, `grading`, `history`, `report`. Used by: `main`.
 
 ## Change recipes
-- New CLI flag: add to `cli::RunArgs` (doc comment = `--help` text), use it here, document it in README "Usage".
+- New CLI flag: add to `cli::RunArgs` (doc comment = `--help` text), use it here, document it in README "Usage" (common flags) and `docs/guide.md` "Command-line details".
 - New output detail: `output.rs` only; keep the one-line row readable without `-v`.
 
 ## Tests

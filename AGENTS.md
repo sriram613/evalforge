@@ -56,5 +56,5 @@ Bump `version` in `Cargo.toml`, commit, push, then push a matching tag (`git tag
 - `// RUST NOTE:` comments are deliberate: the maintainer is learning Rust. Keep them and add one when introducing a new language feature.
 - Pass/fail is always computed in code; models only make per-rule yes/no calls with evidence.
 - Every model, HTTP and process call has a timeout. Header values (secrets) are never printed or saved.
-- README examples are real output; mark any edits ("shortened").
+- README is the short landing page (keep it under ~1,000 words); detail lives in `docs/guide.md` (writing suites) and `docs/design.md` (design rules). Examples in all three are real output; mark any edits ("shortened"). A new feature gets a row in the README's "What you can test" table and a section in the guide.
 - Update the touched module's AGENTS.md in the same commit as API, invariant or file changes.

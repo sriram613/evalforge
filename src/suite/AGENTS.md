@@ -35,7 +35,7 @@
 - Depends on: nothing internal. Used by: `agent`, `grading`, `runner`.
 
 ## Change recipes
-- New suite field: add it with `#[serde(default)]` if optional, validate in `validate`, add a parse test and a rejection test, document it in README "Write a suite" / "Test any agent".
+- New suite field: add it with `#[serde(default)]` if optional, validate in `validate`, add a parse test and a rejection test, document it in `docs/guide.md` "Write a suite" / "Test any agent".
 - New agent kind: variant in `AgentKind`, field in `AgentConfig`, arm in `kind_for()`, add it to the `merge!` list in `for_target`, then follow `agent/AGENTS.md`.
 - New model setting: field in `AgentConfig`, copy into `ModelSpec` in `kind_for`, add to `merge!` and to `model_only`'s list, validate in `ModelSpec::validate`, use it in `provider`.
 - New provider: see `provider/AGENTS.md`.

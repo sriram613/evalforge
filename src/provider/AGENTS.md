@@ -20,7 +20,7 @@
 - Depends on: `suite` (`ModelSpec`, `Provider`, `expand_env`), rig-core, rig-bedrock (optional). Used by: `runner`.
 
 ## Change recipes
-- New provider: variant in `suite::Provider` (+ `name`, `key_env`), any setting rules in `ModelSpec::validate`, an arm in `build`, add it to `builds_every_provider_without_network`, a row in README "Choose where models run". For an OpenAI-shaped vendor, `openai_shaped(&rig_dialect, …)` is usually all it needs.
+- New provider: variant in `suite::Provider` (+ `name`, `key_env`), any setting rules in `ModelSpec::validate`, an arm in `build`, add it to `builds_every_provider_without_network`, a row in `docs/guide.md` "Choose where models run". For an OpenAI-shaped vendor, `openai_shaped(&rig_dialect, …)` is usually all it needs.
 
 ## Tests
 - No network: building a rig model makes no request. Live checks: `examples/targets.yaml` locally, `openai-compatible` against Ollama's `/v1`.
