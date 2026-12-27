@@ -83,6 +83,7 @@ A scenario passes only if every rule is met. Typos in keys are errors, not silen
 | Any provider | `provider:` for agent and judge; keys only from environment variables | [Choose where models run](docs/guide.md#choose-where-models-run) |
 | Local vs CI | `local:` and `ci:` blocks, picked automatically from the `CI` variable | [Local on your laptop, hosted in CI](docs/guide.md#local-on-your-laptop-hosted-in-ci) |
 | Second judge | Another model grades the same rules; disagreements are flagged as too vague to trust | [A second judge](docs/guide.md#a-second-judge) |
+| RAG quality pack | 8 scenarios for grounding, "I don't know", stale docs, planted instructions, exact numbers | [examples/rag](examples/rag/README.md) |
 | Regressions and report | Each run is compared with the last; an HTML report shows every answer and quote | [Catch regressions](docs/guide.md#catch-regressions) |
 
 Tested live: Ollama, an OpenAI-compatible server, HTTP and command agents, a command judge, and the local/CI switch. The hosted providers are unit-tested but haven't been run against real accounts yet. Please open an issue if one misbehaves.
